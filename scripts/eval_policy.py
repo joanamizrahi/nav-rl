@@ -267,6 +267,7 @@ def build_env(args):
         phantom_veto=bool(getattr(args, "phantom_veto", False)),
         collision_terminate_penalty=args.collision_terminate_penalty,
         action_chunk=args.action_chunk,
+        chunk_execute=int(getattr(args, "chunk_execute", 0) or 0),
         footprint_along_motion=args.footprint_along_motion,
         forward_only=args.forward_only,
         throttle01=bool(getattr(args, "throttle01", False)),
@@ -533,6 +534,8 @@ def main():
     ap.add_argument("--live", action="store_true",
                     help="serve LIVE per-step diffusion observations (evals of "
                          "--live-trained policies; ~1.4 s/step -> raise --time)")
+    ap.add_argument("--chunk_execute", type=int, default=0,
+                    help="chunked policy: drive only the first N sub-actions of each plan, then re-plan (0 = all, as trained)")
     ap.add_argument("--action_chunk", type=int, default=1,
                     help="match the policy's training chunk size (trajectory arm)")
     ap.add_argument("--footprint_along_motion", action="store_true",
@@ -973,6 +976,7 @@ def main():
         # ragged and np.array() on it raise (2026-09-03).
         traj = [_pose_xyyaw(env) + [0.0, -1, None]]   # [x, y, yaw, collision_frac, dominant_class, coverage]
         chunks = []          # chunked arms only: per decision, the pose after each sub-action (2026-11-28)
+        plans = []           # chunked arms only: per decision, the whole planned path (2026-11-28, option C)
         done, steps, collided, total_r = False, 0, 0, 0.0
         ground_counts: dict = {}
         # 2026-09-02: a bare success=False conflated "crashed at step 8",
@@ -1102,6 +1106,13 @@ def main():
             traj.append(_pose_xyyaw(env) + [frac, gc, round(_c, 4) if _c == _c else None])   # 6th field: coverage C_w (2026-11-24)
             if getattr(getattr(env.unwrapped, "cfg", None), "action_chunk", 1) > 1:
                 chunks.append(list(getattr(env.unwrapped, "_chunk_poses", [])))
+                try:   # the WHOLE plan of this decision (all sub-actions), also when only part of it is driven
+                    from src.eval.panels import integrate_plan
+                    _u = env.unwrapped
+                    plans.append(np.round(integrate_plan(np.asarray(_u._decision_pose), _u._last_decision,
+                                                         float(_u.cfg.step_size_m), float(_u.cfg.yaw_step_rad)), 3).tolist())
+                except Exception:
+                    plans.append([])
             done = term or trunc
         d_final = float(info.get("dist_to_goal", -1))
         if args.expert == "path" and args.path_frames and _ep_frames["rgb"]:
@@ -1175,7 +1186,7 @@ def main():
                         "goal_xy": [round(float(goal[0]), 3), round(float(goal[1]), 3)],
                         "ground_class_counts": {str(k): v for k, v
                                                 in sorted(ground_counts.items())},
-                        "traj": traj, "spawn": spawn_pose, **({"chunks": chunks} if chunks else {})})
+                        "traj": traj, "spawn": spawn_pose, **({"chunks": chunks, "plans": plans} if chunks else {})})
         print(f"ep {ep:2d}: {outcome:<10} steps={steps:3d} "
               f"d {d_start:5.1f} -> {d_final:5.1f} m  closest {min_dist:5.1f}  "
               f"grass {trespass:3d}  return={total_r:+.1f}", flush=True)
@@ -1241,6 +1252,7 @@ def main():
         "test_goal_dist_m": (round(float(args.test_goal_dist), 2)
                              if getattr(args, "test_goal_dist", None) else None),
         "action_chunk": int(getattr(args, "action_chunk", 1) or 1),
+        "chunk_execute": int(getattr(args, "chunk_execute", 0) or 0),
         "deterministic": not bool(getattr(args, "stochastic", False)),
         "policy_std": (float(__import__("torch").exp(model.policy.log_std).mean().item())
                        if hasattr(model.policy, "log_std") else None),

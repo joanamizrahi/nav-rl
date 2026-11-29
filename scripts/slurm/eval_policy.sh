@@ -164,6 +164,8 @@ fi
 [ -n "${LABELREMAP:-}" ] && { EXTRA_ARGS+=(--label_remap "$LABELREMAP"); OUT_SUFFIX="${OUT_SUFFIX}_lr${LABELREMAP//[:,]/-}"; }
 [ -n "${GOALCLEAR:-}" ] && { EXTRA_ARGS+=(--goal_center_clear_m "$GOALCLEAR"); OUT_SUFFIX="${OUT_SUFFIX}_gclr${GOALCLEAR}"; }
 [ -n "${MIRROR:-}" ] && { EXTRA_ARGS+=(--mirror_prob "$MIRROR"); OUT_SUFFIX="${OUT_SUFFIX}_mir${MIRROR}"; }
+# option C (2026-11-28): chunked policy drives only the first CHUNKEXEC sub-actions of each plan, then re-plans
+[ -n "${CHUNKEXEC:-}" ] && { EXTRA_ARGS+=(--chunk_execute "$CHUNKEXEC"); OUT_SUFFIX="${OUT_SUFFIX}_ex${CHUNKEXEC}"; }
 [ "${NEXTPOSE:-0}" = "1" ] && { EXTRA_ARGS+=(--collision_at_next_pose); OUT_SUFFIX="${OUT_SUFFIX}_np"; }
 [ "${LOOKAUTO:-0}" = "1" ] && { EXTRA_ARGS+=(--look_ahead_auto); OUT_SUFFIX="${OUT_SUFFIX}_la"; }
 [ "${NEXTHEAD:-0}" = "1" ] && { EXTRA_ARGS+=(--footprint_next_heading); OUT_SUFFIX="${OUT_SUFFIX}_nh"; }
@@ -382,7 +384,7 @@ OUT_DIR=/scratch/m000204-pm07b/joana/outputs/eval_${RUN_SHORT}_$(basename "$CKPT
 # long name among hundreds; the training-run knobs are still recorded in metrics.json.
 if [ -n "${EVALTAG:-}" ]; then
     _ck=$(basename "$CKPT" .zip | sed 's/ppo_//; s/_steps//')
-    _g="${GOAL_FRAME:+_goal${GOAL_FRAME}}${GOALFRAMERANGE:+_gfr${GOALFRAMERANGE/,/-}}${GOAL_XY:+_gxy${GOAL_XY/,/_}}"
+    _g="${GOAL_FRAME:+_goal${GOAL_FRAME}}${GOALFRAMERANGE:+_gfr${GOALFRAMERANGE/,/-}}${GOAL_XY:+_gxy${GOAL_XY/,/_}}${CHUNKEXEC:+_ex${CHUNKEXEC}}"
     OUT_DIR=/scratch/m000204-pm07b/joana/outputs/evals/${EVALTAG}/${SCENE}_${_ck}${_g}
     mkdir -p "$(dirname "$OUT_DIR")"
 fi

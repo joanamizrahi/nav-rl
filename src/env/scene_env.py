@@ -499,6 +499,9 @@ class SceneEnvConfig:
     # the POLICY's decision rate changes. 1 = per-action (default, all runs
     # before this date).
     action_chunk: int = 1
+    # 2026-11-28 (option C, Joana): drive only the first N sub-actions of each chunk, then decide again from a new
+    # image (receding horizon). 0 = drive the whole chunk (as trained). Evaluation knob; the action space is unchanged.
+    chunk_execute: int = 0
     # Action smoothness (2026-08-27): penalty * mean|a_t - a_{t-1}|. Targets
     # the bang-bang habit (PPO saturates clipped Gaussians at the bounds and
     # flip-flops the turn sign -> minimum-turn-circle capture loops); charges
@@ -1637,7 +1640,8 @@ class SceneEnv(gym.Env if gym is not None else object):
             return self._step_single(action)
         total_r, agg = 0.0, None
         obs = terminated = truncated = info = None
-        for i in range(k):
+        k_exec = k if int(getattr(self.cfg, "chunk_execute", 0) or 0) <= 0 else min(k, int(self.cfg.chunk_execute))
+        for i in range(k_exec):
             obs, r, terminated, truncated, info = self._step_single(
                 action[2 * i:2 * i + 2])
             _P = self._robot_pose_world
