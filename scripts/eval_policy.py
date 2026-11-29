@@ -1025,7 +1025,11 @@ def main():
                     if steps <= 1:
                         print(f"[eval] plan overlay skipped: {type(_e).__name__}: {_e}", flush=True)
                 _fm = getattr(env.unwrapped, "_frame_memory", None) or []
-                _lab = None if not _fm or _fm[-1][0] is None else np.asarray(_fm[-1][0]).astype(np.int64)
+                # 2026-11-28 (Joana: "overlay is wrong"): memory gets one entry per SUB-step, so for a chunked arm
+                # _fm[-1] is the view 4 sub-steps after the decision while _pre is the view AT the decision. Take the
+                # entry of the chunk's first sub-step (= the labels of _pre). Per-step arms: n_sub = 1, unchanged.
+                _nsub = max(1, len(getattr(env.unwrapped, "_chunk_poses", None) or [])) if getattr(getattr(env.unwrapped, "cfg", None), "action_chunk", 1) > 1 else 1
+                _lab = None if len(_fm) < _nsub or _fm[-_nsub][0] is None else np.asarray(_fm[-_nsub][0]).astype(np.int64)
                 _rec_frames.append((_pre, _lab, float(info.get("coverage", float("nan"))),
                                     float(max(0.0, -info.get("collision", 0.0)))))
             if args.expert == "path":
