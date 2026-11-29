@@ -1006,9 +1006,24 @@ def main():
             if _rec:
                 _pre = getattr(env.unwrapped, "_last_rgb", None)
                 _pre = None if _pre is None else np.asarray(_pre, dtype=np.uint8).copy()
+                _preK = getattr(env.unwrapped, "_last_K", None)          # camera of the view the decision is taken on
+                _prew2c = getattr(env.unwrapped, "_last_w2c", None)
             obs, r, term, trunc, info = env.step(action)
             total_r += float(r)
             if _rec and _pre is not None:
+                # 2026-11-28 (Joana: "can we visualize the trajectory being drawn"): the decision just taken, drawn
+                # on the view it was taken on -- all 5 planned poses for a chunked arm, the next pose otherwise.
+                # Same integration and drawing as the training panels (src/eval/panels.py).
+                try:
+                    from src.eval.panels import integrate_plan, draw_plan
+                    _u = env.unwrapped
+                    _dec, _dp = getattr(_u, "_last_decision", None), getattr(_u, "_decision_pose", None)
+                    if _dec is not None and _dp is not None and _preK is not None and _prew2c is not None:
+                        _plan = integrate_plan(np.asarray(_dp), _dec, float(_u.cfg.step_size_m), float(_u.cfg.yaw_step_rad))
+                        _pre = draw_plan(np.ascontiguousarray(_pre), np.asarray(_dp), _plan, _preK, _prew2c)
+                except Exception as _e:
+                    if steps <= 1:
+                        print(f"[eval] plan overlay skipped: {type(_e).__name__}: {_e}", flush=True)
                 _fm = getattr(env.unwrapped, "_frame_memory", None) or []
                 _lab = None if not _fm or _fm[-1][0] is None else np.asarray(_fm[-1][0]).astype(np.int64)
                 _rec_frames.append((_pre, _lab, float(info.get("coverage", float("nan"))),
