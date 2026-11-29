@@ -972,6 +972,7 @@ def main():
         # dominant_class]. It used to be 4 here and 5 below, which made `traj`
         # ragged and np.array() on it raise (2026-09-03).
         traj = [_pose_xyyaw(env) + [0.0, -1, None]]   # [x, y, yaw, collision_frac, dominant_class, coverage]
+        chunks = []          # chunked arms only: per decision, the pose after each sub-action (2026-11-28)
         done, steps, collided, total_r = False, 0, 0, 0.0
         ground_counts: dict = {}
         # 2026-09-02: a bare success=False conflated "crashed at step 8",
@@ -1080,6 +1081,8 @@ def main():
             gc = int(info.get("dominant_class_id", -1))
             ground_counts[gc] = ground_counts.get(gc, 0) + 1
             traj.append(_pose_xyyaw(env) + [frac, gc, round(_c, 4) if _c == _c else None])   # 6th field: coverage C_w (2026-11-24)
+            if getattr(getattr(env.unwrapped, "cfg", None), "action_chunk", 1) > 1:
+                chunks.append(list(getattr(env.unwrapped, "_chunk_poses", [])))
             done = term or trunc
         d_final = float(info.get("dist_to_goal", -1))
         if args.expert == "path" and args.path_frames and _ep_frames["rgb"]:
@@ -1153,7 +1156,7 @@ def main():
                         "goal_xy": [round(float(goal[0]), 3), round(float(goal[1]), 3)],
                         "ground_class_counts": {str(k): v for k, v
                                                 in sorted(ground_counts.items())},
-                        "traj": traj, "spawn": spawn_pose})
+                        "traj": traj, "spawn": spawn_pose, **({"chunks": chunks} if chunks else {})})
         print(f"ep {ep:2d}: {outcome:<10} steps={steps:3d} "
               f"d {d_start:5.1f} -> {d_final:5.1f} m  closest {min_dist:5.1f}  "
               f"grass {trespass:3d}  return={total_r:+.1f}", flush=True)

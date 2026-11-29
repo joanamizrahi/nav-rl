@@ -382,7 +382,7 @@ OUT_DIR=/scratch/m000204-pm07b/joana/outputs/eval_${RUN_SHORT}_$(basename "$CKPT
 # long name among hundreds; the training-run knobs are still recorded in metrics.json.
 if [ -n "${EVALTAG:-}" ]; then
     _ck=$(basename "$CKPT" .zip | sed 's/ppo_//; s/_steps//')
-    _g="${GOAL_FRAME:+_goal${GOAL_FRAME}}${GOALFRAMERANGE:+_gfr${GOALFRAMERANGE/,/-}}"
+    _g="${GOAL_FRAME:+_goal${GOAL_FRAME}}${GOALFRAMERANGE:+_gfr${GOALFRAMERANGE/,/-}}${GOAL_XY:+_gxy${GOAL_XY/,/_}}"
     OUT_DIR=/scratch/m000204-pm07b/joana/outputs/evals/${EVALTAG}/${SCENE}_${_ck}${_g}
     mkdir -p "$(dirname "$OUT_DIR")"
 fi

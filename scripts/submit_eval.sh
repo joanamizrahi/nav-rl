@@ -60,7 +60,7 @@ for S in $SCENES; do
     # the distance THIS test spans, measured; sizes the budget so every arm gets the
     # same one on a fixed-goal scene (2026-09-24, chunk5 timed out on its budget)
     TDIST=$(awk '{for(i=4;i<=NF;i++) if ($i ~ /^TESTDIST=/) {sub(/^TESTDIST=/,"",$i); print $i; exit}}' <<< "$LINE")
-    unset GOAL_FRAME GOALFRAMERANGE SPAWN_MAX SPAWNMAX TESTDIST   # never leak between scenes
+    unset GOAL_FRAME GOAL_XY GOALFRAMERANGE SPAWN_MAX SPAWNMAX TESTDIST   # never leak between scenes
     [ -n "$TDIST" ] && export TESTDIST="$TDIST"
     # 16 episodes, not 8: a single 8-episode cell is a thin population, and we found
     # that the RECORDED rollout is not the SCORED one -- same seed, deterministic

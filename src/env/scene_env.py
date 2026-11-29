@@ -1630,6 +1630,9 @@ class SceneEnv(gym.Env if gym is not None else object):
             # the policy acted in the mirrored frame: reflect its yaw back
             action = action.copy()
             action[1::2] = -action[1::2]
+        # 2026-11-28 (Joana: "i want to be able to see the trajectories for the chunk 5 output"): the pose after
+        # every sub-action of this decision, [x, y, yaw], so an eval can draw the 5-step plan as driven.
+        self._chunk_poses = []
         if k == 1:
             return self._step_single(action)
         total_r, agg = 0.0, None
@@ -1637,6 +1640,9 @@ class SceneEnv(gym.Env if gym is not None else object):
         for i in range(k):
             obs, r, terminated, truncated, info = self._step_single(
                 action[2 * i:2 * i + 2])
+            _P = self._robot_pose_world
+            self._chunk_poses.append([round(float(_P[0, 3]), 3), round(float(_P[1, 3]), 3),
+                                      round(float(np.arctan2(_P[1, 0], _P[0, 0])), 3)])
             total_r += float(r)
             if agg is None:
                 agg = {kk: float(vv) for kk, vv in info.items()
