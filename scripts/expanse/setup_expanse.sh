@@ -38,18 +38,22 @@ layout)
 
 paths)
     cd "$WN/nav-rl"
+    # (this script is excluded: rewriting it would rewrite its own patterns)
     # 1) the data root. Only files git tracks; the clone stays a normal clone, `git diff` shows every change.
-    git grep -lz "/scratch/m000204-pm07b/joana" | xargs -0 -r sed -i "s#/scratch/m000204-pm07b/joana#$WN#g"
+    git grep -lz "/scratch/m000204-pm07b/joana" -- . ':!scripts/expanse/setup_expanse.sh' | xargs -0 -r sed -i "s#/scratch/m000204-pm07b/joana#$WN#g"
     # 2) the Marlowe conda env path -> ours
-    git grep -lz "/users/jmizrahi/.conda/envs/neoverse" | xargs -0 -r sed -i "s#/users/jmizrahi/.conda/envs/neoverse#$HOME/miniforge3/envs/neoverse#g"
+    git grep -lz "/users/jmizrahi/.conda/envs/neoverse" -- . ':!scripts/expanse/setup_expanse.sh' | xargs -0 -r sed -i "s#/users/jmizrahi/.conda/envs/neoverse#$HOME/miniforge3/envs/neoverse#g"
     # 3) Marlowe modules do not exist here (Lmod would fail the script under set -e)
     sed -i 's|module load conda/24.3.0-0|: # (Expanse) no conda module|; s|module load cuda12.9/toolkit/12.9.1|: # (Expanse) nvcc comes from the env|' scripts/slurm/train_ppo_real.sh
     # 4) Slurm: account, partition, no Marlowe node list, H100 request
-    sed -i 's|^#SBATCH --account=.*|#SBATCH --account=sua290|; s|^#SBATCH --partition=.*|#SBATCH --partition=nairr-gpu|; /^#SBATCH --exclude=/d' scripts/slurm/train_ppo_real.sh
+    # every job script (training AND evaluation): account, partition, no Marlowe node list, typed GPU request
+    sed -i 's|^#SBATCH --account=.*|#SBATCH --account=sua290|; s|^#SBATCH --partition=.*|#SBATCH --partition=nairr-gpu-shared|; /^#SBATCH --exclude=/d; s|^#SBATCH --gres=gpu:\([0-9]*\)|#SBATCH --gpus=h100:\1|' scripts/slurm/*.sh
+    # 1-GPU jobs (evaluations, checks) on the shared partition; training takes 4 GPUs = a whole node
+    sed -i 's|^#SBATCH --partition=nairr-gpu-shared|#SBATCH --partition=nairr-gpu|' scripts/slurm/train_ppo_real.sh
     sed -i 's|--gres=gpu:\$GPUS|--gpus=h100:$GPUS|' scripts/submit_arm.sh
     echo "--- what changed (files):"; git diff --stat | tail -3
     echo "--- any Marlowe path left in tracked files? (should print nothing)"
-    git grep -n "m000204\|/users/jmizrahi" | head || true
+    git grep -n "m000204\|/users/jmizrahi" -- '*.py' '*.sh' '*.env' '*.yaml' | grep -v "cloud_bootstrap\|setup_expanse" | head || true
     ;;
 
 env)
