@@ -21,6 +21,13 @@ EXPECT = {   # flag -> value the arm must end up with (None = flag must be ABSEN
     "b1_noprox": {"--proximity_weight": "0", "--proximity_ground_weight": "0"},
     "b1_interp": {"--interp_history": ""},
     "b1_interp_nocov": {"--interp_history": "", "--coherence_cost_weight": "0", "--coherence_terminate_tau": "0"},
+    # 2026-12-19 rebuttal arms: the paper throttle (no --throttle01) is part of the expected difference from b1
+    "paper_recipe": {"--throttle01": None},
+    "ours_stack3_chunk8": {"--throttle01": None, "--action_chunk": "8", "--obs_frame_stack": "3", "--obs_frame_stride": "3"},
+    "ours_nocov": {"--throttle01": None, "--action_chunk": "8", "--obs_frame_stack": "3", "--obs_frame_stride": "3",
+                   "--coherence_cost_weight": "0", "--coherence_terminate_tau": "0"},
+    "ours_maplabels": {"--throttle01": None, "--action_chunk": "8", "--obs_frame_stack": "3", "--obs_frame_stride": "3",
+                       "--reward_source": "map"},
 }
 IGNORE = {"--seed"} - set()           # compared only where expected
 
