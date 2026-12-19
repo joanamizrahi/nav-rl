@@ -24,7 +24,8 @@ while [ $# -gt 0 ]; do
 done
 BASE=configs/arms/_base_campus.env
 ARMF=configs/arms/${ARM}.env
-SCENESF=configs/arms/scenes_campus13.env
+# 2026-12-19: the explicit 10 (what every run actually loaded); SCENES_FILE=scenes_campus13 restores the old request
+SCENESF=configs/arms/${SCENES_FILE:-scenes_campus10}.env
 for f in "$BASE" "$ARMF" "$SCENESF"; do [ -f "$f" ] || { echo "no such config: $f"; exit 1; }; done
 
 keys() { grep -oE '^[A-Z][A-Z0-9_]*=' "$1" | tr -d '=' ; }

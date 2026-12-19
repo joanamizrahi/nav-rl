@@ -58,8 +58,8 @@ paths)
 
 env)
     if [ ! -x "$HOME/miniforge3/bin/conda" ]; then
-        curl -fsSL -o /tmp/mf.sh https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh
-        bash /tmp/mf.sh -b -p "$HOME/miniforge3"
+        curl -fsSL -o "$HOME/mf.sh" https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh
+        bash "$HOME/mf.sh" -b -p "$HOME/miniforge3" && rm -f "$HOME/mf.sh"
     fi
     eval "$("$HOME/miniforge3/bin/conda" shell.bash hook)"
     conda env list | grep -q "^neoverse " || conda create -y -n neoverse python=3.10
