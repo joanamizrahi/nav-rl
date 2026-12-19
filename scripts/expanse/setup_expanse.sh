@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# One-time Expanse (SDSC, NAIRR H100) setup, 2026-12-19. Run on the LOGIN node inside tmux:
+# One-time Expanse (SDSC, NAIRR H100) setup, 2026-12-19. layout/paths/check on the LOGIN node (in tmux); run `env` on a
+# COMPUTE node -- compiling gsplat on the login node ran out of memory (LLVM ERROR: out of memory, 8 jobs):
+#   srun --account=sua290 --partition=nairr-gpu-shared --gpus=h100:1 --cpus-per-task=16 --mem=96G --time=01:30:00 --pty bash
 #
 #   bash ~/wn/nav-rl/scripts/expanse/setup_expanse.sh layout   # 1. folders: ~/stage -> ~/wn, Marlowe layout
 #   bash ~/wn/nav-rl/scripts/expanse/setup_expanse.sh paths    # 2. rewrite Marlowe paths in the Expanse clone
@@ -51,6 +53,8 @@ paths)
     # 1-GPU jobs (evaluations, checks) on the shared partition; training takes 4 GPUs = a whole node
     sed -i 's|^#SBATCH --partition=nairr-gpu-shared|#SBATCH --partition=nairr-gpu|' scripts/slurm/train_ppo_real.sh
     sed -i 's|--gres=gpu:\$GPUS|--gpus=h100:$GPUS|' scripts/submit_arm.sh
+    # Expanse's bank_limit plugin refuses jobs without a task count ("Please set the ntasks or ntasks-per-node")
+    sed -i 's|^#SBATCH --account=sua290|#SBATCH --account=sua290\n#SBATCH --nodes=1\n#SBATCH --ntasks-per-node=1|' scripts/slurm/*.sh
     echo "--- what changed (files):"; git diff --stat | tail -3
     echo "--- any Marlowe path left in tracked files? (should print nothing)"
     git grep -n "m000204\|/users/jmizrahi" -- '*.py' '*.sh' '*.env' '*.yaml' | grep -v "cloud_bootstrap\|setup_expanse" | head || true
@@ -87,7 +91,7 @@ env)
       "trimesh==4.12.2" "typing_extensions==4.15.0" "wandb==0.28.0" \
       "opencv-python==4.11.0.86" "deepspeed==0.16.7" pyyaml \
       "stable_baselines3==2.9.0" "gymnasium==1.3.0" setuptools wheel ninja
-    export CUDA_HOME=$CONDA_PREFIX TORCH_CUDA_ARCH_LIST=9.0 MAX_JOBS=8 FORCE_CUDA=1
+    export CUDA_HOME=$CONDA_PREFIX TORCH_CUDA_ARCH_LIST=9.0 MAX_JOBS=${MAX_JOBS:-4} FORCE_CUDA=1
     python -c "import torch_scatter" 2>/dev/null || pip install --no-build-isolation torch-scatter
     python -c "import gsplat" 2>/dev/null || \
       pip install --no-build-isolation "git+https://github.com/nerfstudio-project/gsplat.git@8b6319f8335df7de18d4514feb90b60e3941a073"
