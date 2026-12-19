@@ -75,7 +75,7 @@ env)
     pip install \
       "numpy==1.26.4" "pillow==12.2.0" "accelerate==1.14.0" "addict==2.4.0" \
       "decord==0.6.0" "e3nn==0.6.0" "einops==0.8.2" "evo==1.36.5" "ftfy==6.1.1" \
-      "huggingface_hub==1.22.0" "imageio==2.37.3" "imageio-ffmpeg==0.6.0" \
+      "imageio==2.37.3" "imageio-ffmpeg==0.6.0" \
       "jaxtyping==0.3.7" "matplotlib==3.10.9" "modelscope==1.38.1" "moviepy==1.0.3" \
       "omegaconf==2.3.1" "pandas==2.3.3" "peft==0.19.1" "regex==2026.6.28" \
       "requests==2.34.2" "rosbags==0.11.4" "safetensors==0.8.0" "scipy==1.15.3" \
@@ -111,6 +111,23 @@ PY
     done
     n=$(ls "$WN"/NeoVerse/models/NeoVerse/diffusion_pytorch_model-0000?-of-00006.safetensors 2>/dev/null | wc -l)
     echo "DiT shards: $n of 6"
+    # versions vs Marlowe's neoverse env (copy neoverse_pip.txt from Marlowe to ~/wn first)
+    if [ -f "$WN/neoverse_pip.txt" ]; then
+        echo "--- packages whose version differs from Marlowe (name marlowe expanse):"
+        python - "$WN/neoverse_pip.txt" <<'PY'
+import sys, re, importlib.metadata as md
+here = {d.metadata["Name"].lower().replace("_", "-"): d.version for d in md.distributions()}
+n = 0
+for line in open(sys.argv[1]):
+    m = re.match(r"^([A-Za-z0-9_.\-]+)==([^\s;]+)", line.strip())
+    if not m: continue
+    k, v = m.group(1).lower().replace("_", "-"), m.group(2)
+    h = here.get(k, "MISSING")
+    if h != v and not k.startswith("nvidia-"):
+        print(f"  {k:28s} {v:22s} {h}"); n += 1
+print(f"  ({n} differences)")
+PY
+    fi
     du -sh "$HOME"
     ;;
 *) echo "unknown step $STEP"; exit 1;;
