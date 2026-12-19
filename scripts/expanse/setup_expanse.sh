@@ -68,7 +68,11 @@ env)
     conda activate neoverse
     export PIP_NO_CACHE_DIR=1 PYTHONNOUSERSITE=1
     # nvcc 12.8 inside the env: gsplat and torch-scatter compile against torch's CUDA (12.8)
-    conda install -y -c conda-forge cuda-version=12.8 cuda-nvcc cuda-cudart-dev cuda-libraries-dev cuda-cccl
+    conda install -y -c conda-forge cuda-version=12.8 cuda-nvcc cuda-cudart-dev cuda-libraries-dev cuda-cccl \
+        "gxx_linux-64=13" "gcc_linux-64=13"
+    # the login node's system gcc is 8 (Rocky 8): too old for torch 2.10 extensions (gsplat failed, 2026-12-19).
+    # Re-activate so the compiler's activation script sets CXX and NVCC_PREPEND_FLAGS=-ccbin=<gcc 13>.
+    conda deactivate; conda activate neoverse
     pip install --upgrade pip
     pip install torch==2.10.0 torchvision==0.25.0 --index-url https://download.pytorch.org/whl/cu128
     # same pins as scripts/cloud_bootstrap.sh (derived from Marlowe's neoverse env)
