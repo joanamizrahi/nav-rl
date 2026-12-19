@@ -57,6 +57,8 @@ paths)
     ;;
 
 env)
+    # conda activation scripts (cuda-nvcc) read unset variables; strict -u mode would stop on them (2026-12-19)
+    set +u; export NVCC_PREPEND_FLAGS="${NVCC_PREPEND_FLAGS:-}" NVCC_APPEND_FLAGS="${NVCC_APPEND_FLAGS:-}"
     if [ ! -x "$HOME/miniforge3/bin/conda" ]; then
         curl -fsSL -o "$HOME/mf.sh" https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh
         bash "$HOME/mf.sh" -b -p "$HOME/miniforge3" && rm -f "$HOME/mf.sh"
@@ -90,6 +92,7 @@ env)
     ;;
 
 check)
+    set +u
     eval "$("$HOME/miniforge3/bin/conda" shell.bash hook)"; conda activate neoverse
     python - <<'PY'
 import torch, importlib
