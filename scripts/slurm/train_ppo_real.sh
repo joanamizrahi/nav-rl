@@ -21,6 +21,44 @@
 
 set -euo pipefail
 
+# LOCALOUT=1 (2026-12-21, Expanse): the GPU nodes mount /home READ-ONLY (since Dec 20 07:36 PT;
+# probes 56657782/3/8). A job whose log or run dir is in home dies in 1 s with CANCELLED 0:53.
+# So the job READS code, env, weights and data from home as before, but WRITES everything to the
+# node's own disk, and uploads logs + run dir to S3 every S3_EVERY seconds and at exit.
+# submit_arm.sh sends Slurm's own -o/-e to /dev/null; the real logs are $LOCAL/slurm.{out,err}.
+# Read them with scripts/expanse/s3pull.sh logs <jobid>; get checkpoints with s3pull.sh run <jobid>.
+if [ "${LOCALOUT:-0}" = "1" ] && [ -n "${SLURM_JOB_ID:-}" ]; then
+    S3_BUCKET=${S3_BUCKET:-s3://jmizrahi-wn}
+    LOCAL=/scratch/$USER/job_$SLURM_JOB_ID
+    mkdir -p "$LOCAL" 2>/dev/null || LOCAL=/tmp/$USER/job_$SLURM_JOB_ID
+    mkdir -p "$LOCAL/home" "$LOCAL/run" "$LOCAL/wandb"
+    exec >"$LOCAL/slurm.out" 2>"$LOCAL/slurm.err"
+    REALHOME=$HOME
+    cp "$REALHOME/.netrc" "$LOCAL/home/" 2>/dev/null || echo "LOCALOUT: no ~/.netrc, wandb will not log" >&2
+    cp -r "$REALHOME/.cache" "$LOCAL/home/" 2>/dev/null || true
+    # everything that writes under ~ (wandb, triton, matplotlib, torch/hf caches) now writes here
+    export HOME="$LOCAL/home" XDG_CACHE_HOME="$LOCAL/home/.cache" XDG_CONFIG_HOME="$LOCAL/home/.config" \
+           WANDB_DIR="$LOCAL/wandb" WANDB_CACHE_DIR="$LOCAL/home/.cache/wandb" WANDB_CONFIG_DIR="$LOCAL/home/.config/wandb" \
+           TRITON_CACHE_DIR="$LOCAL/home/.triton" MPLCONFIGDIR="$LOCAL/home/.config/matplotlib" PYTHONDONTWRITEBYTECODE=1
+    S3CMD=$(command -v s3cmd || true)
+    [ -n "$S3CMD" ] || echo "LOCALOUT: s3cmd NOT FOUND on PATH -- nothing will be saved off this node" >&2
+    echo "LOCALOUT: node $(hostname), local dir $LOCAL, s3cmd ${S3CMD:-MISSING}, upload every ${S3_EVERY:-300}s to $S3_BUCKET"
+    # s3cmd runs with the REAL home (its config + any user-site install live there; it only reads them)
+    _s3() { HOME="$REALHOME" env -u PYTHONNOUSERSITE "$S3CMD" -c "$REALHOME/.s3cfg" --no-progress "$@" >>"$LOCAL/s3sync.log" 2>&1; }
+    _s3_push() {
+        [ -n "$S3CMD" ] || return 0
+        _s3 sync "$LOCAL/slurm.out" "$LOCAL/slurm.err" "$LOCAL/s3sync.log" "$S3_BUCKET/logs/job_$SLURM_JOB_ID/" || true
+        local _o; _o=$(cat "$LOCAL/out_path" 2>/dev/null || true)
+        if [ -n "$_o" ] && [ -d "$_o" ]; then
+            _s3 sync "$_o/" "$S3_BUCKET/runs/$(basename "$_o")/" || true
+        fi
+    }
+    ( while sleep "${S3_EVERY:-300}"; do _s3_push; done ) &
+    _SYNC_PID=$!
+    trap 'kill $_SYNC_PID 2>/dev/null || true; _s3_push' EXIT
+    _s3_push
+fi
+
 # Snapshot the caller's knobs BEFORE any default is applied, so the ledger
 # records what was actually typed rather than what the script filled in.
 # 2026-09-03: seven 48-hour arms were running and NOTHING on disk said what any
@@ -1128,6 +1166,13 @@ if [ "${PRINTARGS:-0}" = "1" ]; then
     echo "ARGS: $BC_ARGS"
     echo "OUT:  $OUT"
     exit 0
+fi
+if [ -n "${LOCAL:-}" ]; then
+    # LOCALOUT: the run dir keeps its name but lives on the node; s3pull.sh run <jobid> restores it to outputs/
+    OUT="$LOCAL/run/$(basename "$OUT")"
+    LEDGER="$LOCAL/launch_ledger.log"
+    echo "$OUT" > "$LOCAL/out_path"
+    echo "==> LOCALOUT: run dir on node disk $OUT -> $S3_BUCKET/runs/$(basename "$OUT")/"
 fi
 mkdir -p "$OUT" 2>/dev/null || true
 LEDGER_ENTRY="$(cat <<EOF

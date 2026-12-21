@@ -98,6 +98,14 @@ echo "    spawns       jitter ${SPAWNJYAW} deg / ${SPAWNJLAT} m, mirror ${MIRROR
 echo "    scenes       ${n_scenes} (${n_spawn} spawn lists)"
 echo "    start        ${WARM:-from scratch}"
 echo "    resources    ${GPUS} GPU, ${MEM}, ${CPUS} cpu, ${TIME}"
+# 2026-12-21: Expanse GPU nodes cannot write /home. On Expanse (repo under /home/*/wn) the job writes to
+# the node's disk and uploads to S3 (see LOCALOUT in train_ppo_real.sh). LOCALOUT=0 turns it off.
+case "$PWD" in /home/*/wn/*) LOCALOUT=${LOCALOUT:-1};; esac
+if [ "${LOCALOUT:-0}" = "1" ]; then
+    export LOCALOUT
+    EXTRA+=(-o /dev/null -e /dev/null)
+    echo "    outputs      node disk -> S3 every ${S3_EVERY:-300}s (logs: scripts/expanse/s3pull.sh logs <jobid>)"
+fi
 [ "$n_scenes" = "$n_spawn" ] || { echo "REFUSED: $n_scenes scenes but $n_spawn spawn lists"; exit 1; }
 [ "${ENCODER}" = "nature" ] && [ "${IMGFIX:-0}" = "1" ] && { echo "REFUSED: IMGFIX on a nature CNN starves it"; exit 1; }
 [ -n "${GOALTURNFROM:-}" ] && [ -z "${GOALDIST_START:-}" ] && { echo "REFUSED: GOALTURNFROM needs the distance curriculum"; exit 1; }
