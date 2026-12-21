@@ -25,7 +25,7 @@ case "$what" in
             n=${3:-30}
             echo "=== $d/slurm.out (last $n)"; tail -n "$n" "$d/slurm.out"
             echo "=== $d/slurm.err (last $n, frame bars hidden)"; tr '\r' '\n' < "$d/slurm.err" | grep -av "4/4 \[" | tail -n "$n"
-            [ -s "$d/s3sync.log" ] && { echo "=== upload log (last 5)"; tail -n 5 "$d/s3sync.log"; }
+            [ -s "$d/s3sync.log" ] && { echo "=== uploads (errors, then last summary)"; grep -iE "error|fail|denied" "$d/s3sync.log" | grep -v "/failures/" | tail -n 3; grep "^Done" "$d/s3sync.log" | tail -n 1; }
         fi ;;
     run)
         [ -n "$job" ] || { echo "need a job id"; exit 1; }
