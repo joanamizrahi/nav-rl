@@ -17,7 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import wandb
 
-PROJECT = "nav-rl-campus"
+PROJECT = "worldnav-1124"   # the rebuttal arms set WANDB_PROJECT=worldnav-1124 (configs/arms/ours*.env)
 # job id -> (display name, keep in the plot?)
 RUNS = {
     "56658231": ("paper_recipe", True),
