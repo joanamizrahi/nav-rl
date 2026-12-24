@@ -199,7 +199,9 @@ def main():
         ("rollout/ep_len_mean", "episode length (steps)", None),
         ("SUCCESS", "success rate at the current distance (100-ep window)\nlogged from 2026-12-24 on; older runs: see GOAL panel", (0, 1)),
         ("diag/throttle", "mean commanded throttle\n(ppo_240704 crept at 0.28)", (0, 1)),
-        ("HALTED_EP", "episodes ending HALTED (fraction)\nstopped deliberately, short of the goal, on safe ground", None),
+        # 2026-12-24: no arm has the halt terminal any more; mean reward took its slot.
+        # Only readable as convergence once goal_dist sits at its ceiling (the task stops changing).
+        ("rollout/ep_rew_mean", "mean episode reward\nflattening = converged, ONLY once goal_dist is at 10 m", None),
         # the GRADED coherence cost, per step -- not the terminal. Nonzero
         # means coverage is below tau_coh (0.4) and the policy is being
         # charged for looking where the reconstruction is thin.

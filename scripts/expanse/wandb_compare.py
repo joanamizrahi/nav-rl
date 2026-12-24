@@ -32,6 +32,7 @@ RUNS = {
 COLORS = {"paper_recipe": "#7a4fb5", "ours": "#1f8a70", "ours_nocov": "#e0a030", "ours_maplabels": "#c8553d"}
 PANELS = [
     ("curriculum/goal_dist", "goal distance reached by the curriculum (m)\nrises 0.5 m each time >=50% of the last 100 episodes reach the goal"),
+    ("rollout/ep_rew_mean", "mean episode reward\nflattening = converged, ONLY once goal_dist is at 10 m (before that the task keeps getting harder)"),
     ("reward/end_goal_dist_frac", "distance left at episode end / start distance\n(0 = reached the goal; lower is better)"),
     ("diag/step_m", "metres per move (max 0.25)\n~0 would mean the policy learned to stand still"),
     ("reward/collision", "collision penalty per step\n(closer to 0 is better)"),
