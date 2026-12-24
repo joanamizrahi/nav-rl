@@ -79,8 +79,16 @@ for S in $SCENES; do
     printf "    %-13s %-22s %s%s\n" "$S" "$GOAL" "${SPAWN/-/spawn unbounded (goal range, safe)}" \
         "$([ -n "$REAL" ] && echo "   [scene $REAL]")$([ -n "$CLIPSUB" ] && echo "   [clips $CLIPSUB]")$([ -n "$TDIST" ] && echo "   [${TDIST} m budget]")"
     [ "$DRY" = "1" ] && continue
-    sbatch --export=ALL scripts/slurm/eval_policy.sh >/dev/null 2>&1 \
-        && echo "        submitted" || echo "        LIMIT REACHED -- retry later"
+    # 2026-12-24 Expanse (repo under /home/*/wn): the job writes to the node disk + S3 (LOCALOUT in
+    # eval_policy.sh), so Slurm's own .out/.err go to /dev/null and the job id is printed for s3pull.sh.
+    _sb=()
+    case "$PWD" in /home/*/wn/*) export LOCALOUT=${LOCALOUT:-1};; esac
+    [ "${LOCALOUT:-0}" = "1" ] && _sb=(-o /dev/null -e /dev/null)
+    if _jid=$(sbatch --parsable --export=ALL ${_sb[@]+"${_sb[@]}"} scripts/slurm/eval_policy.sh 2>&1); then
+        echo "        submitted: job $_jid${CHUNKEXEC:+  (replans every $CHUNKEXEC moves)}"
+    else
+        echo "        NOT submitted: $_jid"
+    fi
 done
 if [ "$DRY" = "1" ]; then echo "    (dry run: nothing submitted)"; fi
 exit 0   # 2026-11-24: the old last line `[ ... ] && echo` made every real submission exit 1, which

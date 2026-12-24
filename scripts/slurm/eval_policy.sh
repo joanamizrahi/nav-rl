@@ -15,6 +15,38 @@
 #SBATCH --error=/scratch/m000204-pm07b/joana/slurm-eval-policy-%j.err
 #SBATCH --exclude=n04,n13,n17,n18,n24
 set -euo pipefail
+# LOCALOUT=1 (2026-12-24, Expanse; same scheme as train_ppo_real.sh): home is ~95 of 100 GB, so the job
+# READS code/env/weights/data from home but WRITES its logs and eval dir to the node's disk, and uploads
+# them to S3 every S3_EVERY s and at exit: logs -> s3://.../logs/job_<id>/, eval dir -> s3://.../outputs/<path
+# under outputs>/. Read with scripts/expanse/s3pull.sh logs <id> / s3pull.sh eval <id>.
+if [ "${LOCALOUT:-0}" = "1" ] && [ -n "${SLURM_JOB_ID:-}" ]; then
+    S3_BUCKET=${S3_BUCKET:-s3://jmizrahi-wn}
+    LOCAL=/scratch/$USER/job_$SLURM_JOB_ID
+    mkdir -p "$LOCAL" 2>/dev/null || LOCAL=/tmp/$USER/job_$SLURM_JOB_ID
+    mkdir -p "$LOCAL/home" "$LOCAL/out"
+    exec >"$LOCAL/slurm.out" 2>"$LOCAL/slurm.err"
+    REALHOME=$HOME
+    cp -r "$REALHOME/.cache" "$LOCAL/home/" 2>/dev/null || true
+    export HOME="$LOCAL/home" XDG_CACHE_HOME="$LOCAL/home/.cache" XDG_CONFIG_HOME="$LOCAL/home/.config" \
+           TRITON_CACHE_DIR="$LOCAL/home/.triton" MPLCONFIGDIR="$LOCAL/home/.config/matplotlib" PYTHONDONTWRITEBYTECODE=1 \
+           WANDB_MODE=disabled
+    S3CMD=$(command -v s3cmd || true)
+    [ -n "$S3CMD" ] || echo "LOCALOUT: s3cmd NOT FOUND on PATH -- nothing will be saved off this node" >&2
+    echo "LOCALOUT: node $(hostname), local dir $LOCAL, s3cmd ${S3CMD:-MISSING}, upload every ${S3_EVERY:-300}s to $S3_BUCKET"
+    _s3() { HOME="$REALHOME" env -u PYTHONNOUSERSITE "$S3CMD" -c "$REALHOME/.s3cfg" --no-progress "$@" >>"$LOCAL/s3sync.log" 2>&1; }
+    _s3_push() {
+        [ -n "$S3CMD" ] || return 0
+        _s3 sync "$LOCAL/slurm.out" "$LOCAL/slurm.err" "$LOCAL/s3sync.log" "$S3_BUCKET/logs/job_$SLURM_JOB_ID/" || true
+        local _o _r; _o=$(cat "$LOCAL/out_path" 2>/dev/null || true); _r=$(cat "$LOCAL/out_rel" 2>/dev/null || true)
+        if [ -n "$_o" ] && [ -d "$_o" ] && [ -n "$_r" ]; then
+            _s3 sync "$_o/" "$S3_BUCKET/outputs/$_r/" || true
+        fi
+    }
+    ( while sleep "${S3_EVERY:-300}"; do _s3_push; done ) &
+    _SYNC_PID=$!
+    trap 'kill $_SYNC_PID 2>/dev/null || true; _s3_push' EXIT
+    _s3_push
+fi
 # PORTABLE (2026-09-08): the same launcher must run on Marlowe (module
 # system + the shared conda env) and on a rented cloud GPU (neither).
 if command -v module >/dev/null 2>&1; then
@@ -386,7 +418,6 @@ if [ -n "${EVALTAG:-}" ]; then
     _ck=$(basename "$CKPT" .zip | sed 's/ppo_//; s/_steps//')
     _g="${GOAL_FRAME:+_goal${GOAL_FRAME}}${GOALFRAMERANGE:+_gfr${GOALFRAMERANGE/,/-}}${GOAL_XY:+_gxy${GOAL_XY/,/_}}${CHUNKEXEC:+_ex${CHUNKEXEC}}"
     OUT_DIR=/scratch/m000204-pm07b/joana/outputs/evals/${EVALTAG}/${SCENE}_${_ck}${_g}
-    mkdir -p "$(dirname "$OUT_DIR")"
 fi
 _base=$(basename "$OUT_DIR")
 if [ ${#_base} -gt 200 ]; then
@@ -394,6 +425,14 @@ if [ ${#_base} -gt 200 ]; then
     OUT_DIR="$(dirname "$OUT_DIR")/${_base:0:170}_h${_h}"
     echo "==> eval dir name shortened from ${#_base} chars: $(basename "$OUT_DIR")"
 fi
+# LOCALOUT: same relative path under outputs/, but on the node's disk; uploaded to S3 outputs/<rel>/
+if [ -n "${LOCAL:-}" ]; then
+    _rel=${OUT_DIR#*/outputs/}
+    OUT_DIR="$LOCAL/out/$_rel"
+    echo "$OUT_DIR" > "$LOCAL/out_path"; echo "$_rel" > "$LOCAL/out_rel"
+    echo "==> LOCALOUT: eval dir on node disk, uploaded to ${S3_BUCKET}/outputs/$_rel/"
+fi
+mkdir -p "$(dirname "$OUT_DIR")"
 echo "==> eval dir: $OUT_DIR"
 python scripts/eval_policy.py \
     --checkpoint "$CKPT" \
