@@ -9,6 +9,8 @@
 #   bash scripts/expanse/s3pull.sh eval <jobid>       # an eval job's results (metrics.json + videos) to ~/wn/outputs/evals/...
 #   bash scripts/expanse/s3pull.sh ls                 # list uploaded runs and job logs
 set -euo pipefail
+# s3cmd is a pip --user install: PYTHONNOUSERSITE=1 (exported for our own python) hides it ("No module named S3")
+unset PYTHONNOUSERSITE
 B=${S3_BUCKET:-s3://jmizrahi-wn}
 WN=${WN:-$HOME/wn}
 what=${1:?usage: s3pull.sh logs|table|run <jobid>  or  s3pull.sh ls}
