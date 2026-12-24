@@ -296,6 +296,11 @@ class GoalDistCurriculum(BaseCallback):
         return min(judged.values()) >= self.threshold
 
     def _on_rollout_start(self) -> None:
+        # 2026-12-24: the success rate the gate reads was never logged (only the radius
+        # curriculum logged curriculum/recent_success), so wandb had no success curve.
+        # Logged BEFORE the gate, which clears the window on a notch.
+        if self.logger is not None and self._wins:
+            self.logger.record("curriculum/success_at_dist", float(np.mean(self._wins[-self.window:])))
         if self._gate_passes():
             self.d = min(self.end, self.d + self.notch)
             self._wins.clear()               # re-earn the next notch
