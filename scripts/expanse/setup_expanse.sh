@@ -46,7 +46,7 @@ paths)
     # 2) the Marlowe conda env path -> ours
     git grep -lz "/users/jmizrahi/.conda/envs/neoverse" -- . ':!scripts/expanse/setup_expanse.sh' | xargs -0 -r sed -i "s#/users/jmizrahi/.conda/envs/neoverse#$HOME/miniforge3/envs/neoverse#g"
     # 3) Marlowe modules do not exist here (Lmod would fail the script under set -e)
-    sed -i 's|module load conda/24.3.0-0|: # (Expanse) no conda module|; s|module load cuda12.9/toolkit/12.9.1|: # (Expanse) nvcc comes from the env|' scripts/slurm/train_ppo_real.sh
+    sed -i 's|module load conda/24.3.0-0|: # (Expanse) no conda module|; s|module load cuda12.9/toolkit/12.9.1|: # (Expanse) nvcc comes from the env|' scripts/slurm/*.sh   # 2026-12-24: ALL job scripts (eval 56706302 died on this)
     # 4) Slurm: account, partition, no Marlowe node list, H100 request
     # every job script (training AND evaluation): account, partition, no Marlowe node list, typed GPU request
     sed -i 's|^#SBATCH --account=.*|#SBATCH --account=sua290|; s|^#SBATCH --partition=.*|#SBATCH --partition=nairr-gpu-shared|; /^#SBATCH --exclude=/d; s|^#SBATCH --gres=gpu:\([0-9]*\)|#SBATCH --gpus=h100:\1|' scripts/slurm/*.sh
