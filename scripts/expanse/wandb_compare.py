@@ -77,8 +77,15 @@ def main():
             continue
         r = found[j]
         h = r.history(keys=None, samples=5000, pandas=True)
+        if h is None or len(h) == 0 or "_runtime" not in h:
+            # a run that has just started (world model still loading) has no history yet
+            print(f"  {nice}: no history on wandb yet, skipped")
+            continue
         # global_step = SB3's num_timesteps (tensorboard sync); _step counts wandb rows, not training steps
-        step = h["global_step"] if "global_step" in h else (h["time/total_timesteps"] if "time/total_timesteps" in h else h["_step"])
+        _sk = next((k for k in ("global_step", "time/total_timesteps", "_step") if k in h), None)
+        if _sk is None:
+            print(f"  {nice}: no step column yet, skipped"); continue
+        step = h[_sk]
         hours = h["_runtime"] / 3600.0 + end_hours.get(parent, 0.0)
         end_hours[j] = float(hours.dropna().max()) if hours.notna().any() else 0.0
         row = {"run": nice, "job": j, "state": r.state, "steps": int(step.dropna().max())}
