@@ -818,9 +818,13 @@ def _dump_env_config(args, cfg):
             "collision_box_memory": getattr(cfg, "collision_box_memory", 0),
             "collision_box_memory_agg": getattr(cfg, "collision_box_memory_agg", "newest"),
             "collision_box_memory_always": bool(getattr(cfg, "collision_box_memory_always", False)),
-            "goal_turn_deg": float(getattr(cfg, "goal_turn_deg", 0.0) or 0.0),
-            "goal_turn_mix": float(getattr(cfg, "goal_turn_mix", 0.0) or 0.0),
-            "goal_turn_beyond_m": float(getattr(cfg, "goal_turn_beyond_m", 2.0)),
+            # 2026-12-24: read from ARGS. `cfg` here is the SceneEnv config, which has no goal_turn_*
+            # fields (they live in the calibration config), so getattr returned the 0.0 default and every
+            # env_config.json said "no corner goals" -- including the paper policy's, which trained WITH
+            # them (45 deg, mix 1.0, ramped from 5 m). b1 / paper_recipe / ours were built from that file.
+            "goal_turn_deg": float(getattr(args, "goal_turn_deg", 0.0) or 0.0),
+            "goal_turn_mix": float(getattr(args, "goal_turn_mix", 0.0) or 0.0),
+            "goal_turn_beyond_m": float(getattr(args, "goal_turn_beyond_m", 2.0)),
             "goal_turn_from": getattr(args, "goal_turn_from", None),
             "max_steps_base": int(getattr(args, "max_steps_base", 40) or 40),
             "max_steps_per_m": float(getattr(args, "max_steps_per_m", 0.0) or 0.0),
@@ -2417,6 +2421,15 @@ def main():
         # first updates, and the old leash aborts every round at step 0 (Run C
         # 2026-08-23: 300k steps, zero learning). Honor the CLI value instead.
         model.target_kl = (args.target_kl if args.target_kl > 0 else None)
+        # 2026-12-24: --log_std_init only shaped FRESH policies; a continuation kept the parent's noise.
+        # The chunk-8 arms ended at std ~1.0 on 16 action numbers (never annealed), so a continuation
+        # may now set it: every entry of log_std is overwritten with LOGSTD (std = exp(LOGSTD)).
+        if getattr(args, "log_std_init", None) is not None:
+            import torch as _th
+            with _th.no_grad():
+                _old = float(model.policy.log_std.exp().mean())
+                model.policy.log_std.fill_(float(args.log_std_init))
+            print(f"[warmstart] action noise std reset: {_old:.3f} -> {float(np.exp(args.log_std_init)):.3f}", flush=True)
         _parent_normalize = bool(getattr(model.policy, "normalize_images", True))
         if getattr(args, "image_norm_fix", False):
             # the checkpoint's pickled policy_kwargs carry normalize_images=True: patch the live
