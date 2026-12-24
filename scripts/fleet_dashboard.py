@@ -35,7 +35,8 @@ import numpy as np
 LOGDIR = Path("/scratch/m000204-pm07b/joana")
 # 2026-12-24 Expanse: jobs upload their logs to S3; s3pull.sh puts them in ~/wn/s3logs/job_<id>/slurm.out
 EXPANSE_LOGS = Path.home() / "wn" / "s3logs"
-NAMES_1224 = {56658231: "paper_recipe", 56658230: "ours", 56663081: "ours_nocov", 56663082: "ours_maplabels"}
+NAMES_1224 = {56658231: "paper_recipe", 56658230: "ours", 56663081: "ours_nocov", 56663082: "ours_maplabels",
+              56709122: "paper +corner", 56709079: "ours +corner", 56709080: "nocov +corner", 56709121: "maplabels +corner"}
 
 
 def log_path(j: int) -> Path:
