@@ -33,6 +33,21 @@ from pathlib import Path
 import numpy as np
 
 LOGDIR = Path("/scratch/m000204-pm07b/joana")
+# 2026-12-24 Expanse: jobs upload their logs to S3; s3pull.sh puts them in ~/wn/s3logs/job_<id>/slurm.out
+EXPANSE_LOGS = Path.home() / "wn" / "s3logs"
+NAMES_1224 = {56658231: "paper_recipe", 56658230: "ours", 56663081: "ours_nocov", 56663082: "ours_maplabels"}
+
+
+def log_path(j: int) -> Path:
+    p = EXPANSE_LOGS / f"job_{j}" / "slurm.out"
+    return p if p.exists() else LOGDIR / f"slurm-ppo-real-{j}.out"
+
+
+def campus10() -> str:
+    """The scene order the env loads (diag/scene_idx indexes it), read from the config file."""
+    f = Path(__file__).resolve().parents[1] / "configs" / "arms" / "scenes_campus10.env"
+    m = re.search(r'SCENES_LIST="([^"]+)"', f.read_text()) if f.exists() else None
+    return ",".join(m.group(1).split()) if m else ""
 LEDGER = LOGDIR / "launch_ledger.log"
 
 SECTION = re.compile(r"^\|\s+(\w+)/\s+\|\s+\|\s*$")
@@ -105,11 +120,11 @@ def main():
     ap.add_argument("--since", default="",
                     help="if no jobs given: every ppo-real log modified after this")
     ap.add_argument("--out", default="fleet.png")
-    ap.add_argument("--scenes", default="gnd_AU_180,gnd_AUd210,gnd_AUw210,gnd_AUw360,gnd_AUw330",
+    ap.add_argument("--scenes", default=campus10(),
                     help="scene names in diag/scene_idx order -- the PRUNED list the "
                          "env actually loaded (the banner prints it), not the one "
                          "requested")
-    ap.add_argument("--ceilings", default="36.8,55.8,68.1,86.1,89.8",
+    ap.add_argument("--ceilings", default="",
                     help="REACHABLE %% per scene from goal_audit (2-8 m, new cone, "
                          "2026-09-03). A goal rate is only readable against this: "
                          "on gnd_AU_180 nearly half the goals sit on grass.")
@@ -122,7 +137,7 @@ def main():
                     help="per-scene panels use the last N dumps on each scene")
     args = ap.parse_args()
     scene_names = args.scenes.split(",")
-    ceilings = [float(v) for v in args.ceilings.split(",")]
+    ceilings = [float(v) for v in args.ceilings.split(",") if v]
 
     jobs = list(args.jobs)
     if not jobs:
@@ -150,10 +165,11 @@ def main():
 
     names = {j: "%d %s" % (j, n)
              for j, n in short_names({j: labels.get(j, str(j)) for j in jobs}).items()}
+    names.update({j: f"{NAMES_1224[j]} ({j})" for j in jobs if j in NAMES_1224})
 
     data = {}
     for j in jobs:
-        p = LOGDIR / f"slurm-ppo-real-{j}.out"
+        p = log_path(j)
         if not p.exists():
             print(f"[skip] {j}: no log"); continue
         s = parse_tables(p)
@@ -181,7 +197,7 @@ def main():
         ("END_crash", "episodes ending in a CRASH (fraction)\nper-arm penalty (1000, or 200 on cp200)", (0, 1.05)),
         ("END_stopped", "episodes that STOPPED (fraction)\nneither goal nor crash nor incoherent: timeout or halted", (0, 1.05)),
         ("rollout/ep_len_mean", "episode length (steps)", None),
-        ("curriculum/recent_success", "recent success (100-ep window)", (0, 1)),
+        ("SUCCESS", "success rate at the current distance (100-ep window)\nlogged from 2026-12-24 on; older runs: see GOAL panel", (0, 1)),
         ("diag/throttle", "mean commanded throttle\n(ppo_240704 crept at 0.28)", (0, 1)),
         ("HALTED_EP", "episodes ending HALTED (fraction)\nstopped deliberately, short of the goal, on safe ground", None),
         # the GRADED coherence cost, per step -- not the terminal. Nonzero
@@ -203,6 +219,13 @@ def main():
                 coh = -get(s, "reward/coherence_crash") * L / 100.0
                 y = {"END_goal": goal, "END_crash": crash,
                      "END_stopped": np.clip(1.0 - goal - crash - coh, 0.0, 1.0)}[key]
+                ax.plot(x, y, "-o", c=c, lw=1.6, ms=2.5, label=nm)
+            elif key == "SUCCESS":
+                y = get(s, "curriculum/success_at_dist")
+                if np.all(np.isnan(y)):
+                    y = get(s, "curriculum/recent_success")
+                if np.all(np.isnan(y)):
+                    continue
                 ax.plot(x, y, "-o", c=c, lw=1.6, ms=2.5, label=nm)
             elif key == "HALTED_EP":
                 # diag/halted is a PER-STEP rate; times episode length it is
@@ -260,7 +283,7 @@ def main():
             for k, c in enumerate(ceilings[:len(scene_names)]):
                 ax.plot([k - 0.4, k + 0.4], [c, c], "-", c="k", lw=1.6)
         ax.set_xticks(xs)
-        ax.set_xticklabels([n.replace("gnd_", "") for n in scene_names], fontsize=8)
+        ax.set_xticklabels([n.replace("gnd_", "") for n in scene_names], fontsize=7, rotation=35)
         ax.set_ylim(0, 100)
         ax.set_title(title, fontsize=10)
         ax.grid(alpha=0.3, axis="y")
