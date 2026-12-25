@@ -355,6 +355,15 @@ def train(args):
             with th.no_grad():
                 log_alpha.fill_(math.log(args.alpha_init))
         al_opt = th.optim.Adam([log_alpha], lr=args.alpha_lr)
+        # CQL-Lagrange (Kumar et al. 2020, sec. 3.2), 2026-12-25: with a FIXED cql_alpha the penalty drove every Q
+        # down without bound on our 16-number actions (q_data -240 where the data's true return is +10). With
+        # --cql_target_gap the penalty weight is learned: it grows while the gap is above the target and shrinks to 0
+        # once it is below, so the penalty can never push Q further than needed.
+        log_cql_alpha = th.zeros(1, device=device, requires_grad=True)
+        if args.cql_target_gap is not None:
+            with th.no_grad():
+                log_cql_alpha.fill_(math.log(max(args.cql_alpha, 1e-3)))
+        ca_opt = th.optim.Adam([log_cql_alpha], lr=args.alpha_lr)
         target_entropy = -float(act_dim) if args.target_entropy is None else args.target_entropy
         log_unif = act_dim * math.log(0.5)                         # density of U[-1,1]^d
 
@@ -410,15 +419,31 @@ def train(args):
                 qd = qn.q(f, a_data)
                 td = F.mse_loss(qd, y)
                 fn = qn.features(nobs)
-                cat = th.cat([qn.q(f, ra) - log_unif,
-                              qn.q(f, ca_c) - ca_lp,
-                              qn.q(fn, na_c) - na_lp], 0)                          # (3n,B)  CQL(H), importance-weighted
-                lse = th.logsumexp(cat / args.cql_temp, 0) * args.cql_temp
+                if args.cql_no_is:
+                    # 2026-12-25: plain soft-max of the sampled actions' Q, no importance weights. With 16 action
+                    # numbers the log-density corrections (~+-20) were larger than Q itself (~10): a HEALTHY critic
+                    # (penalty off, q_data = 10.07 = the data's true return) still read a gap of 15-25, so a fixed
+                    # penalty kept pushing every Q down without end. Minus log(3n), gap = 0 means "sampled actions
+                    # score like the recorded one"; use with --cql_target_gap 0 (Lagrange).
+                    cat = th.cat([qn.q(f, ra), qn.q(f, ca_c), qn.q(fn, na_c)], 0)  # (3n,B)
+                    lse = th.logsumexp(cat / args.cql_temp, 0) * args.cql_temp - math.log(cat.shape[0]) * args.cql_temp
+                else:
+                    cat = th.cat([qn.q(f, ra) - log_unif,
+                                  qn.q(f, ca_c) - ca_lp,
+                                  qn.q(fn, na_c) - na_lp], 0)                      # (3n,B)  CQL(H), importance-weighted
+                    lse = th.logsumexp(cat / args.cql_temp, 0) * args.cql_temp
                 gap = (lse - qd).mean()
-                closs = closs + td + args.cql_alpha * gap
+                if args.cql_target_gap is not None:
+                    closs = closs + td + log_cql_alpha.exp().detach().clamp(0.0, 1e6) * (gap - args.cql_target_gap)
+                else:
+                    closs = closs + td + args.cql_alpha * gap
                 gaps.append(gap.item()); qds.append(qd.mean().item()); _acc("td", td.item())
             c_opt.zero_grad(); closs.backward()
             th.nn.utils.clip_grad_norm_(list(q1.parameters()) + list(q2.parameters()), grad_clip); c_opt.step()
+            if args.cql_target_gap is not None:
+                ca_loss = -(log_cql_alpha.exp().clamp(0.0, 1e6) * (float(np.mean(gaps)) - args.cql_target_gap)).sum()
+                ca_opt.zero_grad(); ca_loss.backward(); ca_opt.step()
+                _acc("cql_alpha", float(log_cql_alpha.exp().item()))
             # ---- actor
             dist = policy.get_distribution(obs)
             a_new = dist.distribution.rsample()
@@ -596,6 +621,10 @@ def build_parser():
     ap.add_argument("--gamma", type=float, default=0.99, help="per DECISION (one transition = chunk sub-steps)")
     ap.add_argument("--tau", type=float, default=0.005)
     ap.add_argument("--cql_alpha", type=float, default=5.0)
+    ap.add_argument("--cql_no_is", action="store_true",
+                    help="gap from the sampled actions' Q only (no log-density weights); 0 = they score like the data")
+    ap.add_argument("--cql_target_gap", type=float, default=None,
+                    help="CQL-Lagrange: learn the penalty weight so the gap stays at this value (off = fixed cql_alpha)")
     ap.add_argument("--cql_n", type=int, default=10, help="sampled actions per state (random, pi(s), pi(s'))")
     ap.add_argument("--cql_temp", type=float, default=1.0)
     ap.add_argument("--alpha_init", type=float, default=1.0)
