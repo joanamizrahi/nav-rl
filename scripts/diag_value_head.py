@@ -21,7 +21,7 @@ from stable_baselines3 import PPO
 
 th.set_grad_enabled(False)
 rng = np.random.default_rng(0)
-N = 256
+N = 64
 batch = None
 
 
@@ -47,7 +47,9 @@ def tanh_saturation(mlp, x):
 
 for arg in sys.argv[1:]:
     label, path = arg.split("=", 1)
-    m = PPO.load(path, device="cpu")
+    # n_steps/n_envs 1: PPO.load allocates its rollout buffer (128 x 16 x 9-channel images = 3.2 GB), which the
+    # login node refuses; the buffer is never used here
+    m = PPO.load(path, device="cpu", custom_objects={"n_steps": 1, "n_envs": 1, "batch_size": 1})
     p = m.policy
     space = p.observation_space
     if batch is None:
