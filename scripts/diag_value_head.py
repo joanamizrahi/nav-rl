@@ -52,9 +52,13 @@ for arg in sys.argv[1:]:
     m = PPO.load(path, device="cpu", custom_objects={"n_steps": 1, "n_envs": 1, "batch_size": 1})
     p = m.policy
     space = p.observation_space
-    if batch is None:
-        batch = make_batch(space)
-    obs_t, _ = p.obs_to_tensor(batch)
+    # one batch per observation shape (paper = 1 frame, ours = 3), same seed so goals match across policies
+    _key = tuple((k, sp.shape) for k, sp in space.spaces.items())
+    if batch is None or batch[0] != _key:
+        rng = np.random.default_rng(0)
+        batch = (_key, make_batch(space))
+    batch_obs = batch[1]
+    obs_t, _ = p.obs_to_tensor(batch_obs)
     feats = p.extract_features(obs_t)
     if isinstance(feats, tuple):            # separate pi/vf extractors
         f_pi, f_vf = feats
@@ -65,7 +69,7 @@ for arg in sys.argv[1:]:
     sat_vf = tanh_saturation(p.mlp_extractor.value_net, f_vf)
     sat_pi = tanh_saturation(p.mlp_extractor.policy_net, f_pi)
     # same goals, images zeroed: what does the image contribute?
-    b0 = {k: (np.zeros_like(x) if x.dtype == np.uint8 else x) for k, x in batch.items()}
+    b0 = {k: (np.zeros_like(x) if x.dtype == np.uint8 else x) for k, x in batch_obs.items()}
     o0, _ = p.obs_to_tensor(b0)
     f0 = p.extract_features(o0)
     f0_pi, f0_vf = (f0 if isinstance(f0, tuple) else (f0, f0))
