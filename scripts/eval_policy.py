@@ -1012,6 +1012,16 @@ def main():
                 _pre = None if _pre is None else np.asarray(_pre, dtype=np.uint8).copy()
                 _preK = getattr(env.unwrapped, "_last_K", None)          # camera of the view the decision is taken on
                 _prew2c = getattr(env.unwrapped, "_last_w2c", None)
+                # 2026-12-25: the labels OF THIS VIEW, read before the step. The old way took them from the
+                # collision frame memory after the step, which keeps only collision_box_memory (5) sub-steps: a
+                # chunk-8 decision evicts its own first entry, so every chunk-8 video showed a black label panel
+                # except on a crash frame (the chunk ended early). Both label backends just return the labels of
+                # the last render (GaussianLabelBackend / InjectedLabelBackend), so this is a lookup, not a recompute.
+                try:
+                    _lab_pre = np.asarray(env.unwrapped._remap_labels(
+                        env.unwrapped.semantic_backend.segment(_pre))).astype(np.int64) if _pre is not None else None
+                except Exception:
+                    _lab_pre = None
             obs, r, term, trunc, info = env.step(action)
             total_r += float(r)
             if _rec and _pre is not None:
@@ -1034,6 +1044,8 @@ def main():
                 # entry of the chunk's first sub-step (= the labels of _pre). Per-step arms: n_sub = 1, unchanged.
                 _nsub = max(1, len(getattr(env.unwrapped, "_chunk_poses", None) or [])) if getattr(getattr(env.unwrapped, "cfg", None), "action_chunk", 1) > 1 else 1
                 _lab = None if len(_fm) < _nsub or _fm[-_nsub][0] is None else np.asarray(_fm[-_nsub][0]).astype(np.int64)
+                if _lab_pre is not None:
+                    _lab = _lab_pre
                 _rec_frames.append((_pre, _lab, float(info.get("coverage", float("nan"))),
                                     float(max(0.0, -info.get("collision", 0.0)))))
             if args.expert == "path":

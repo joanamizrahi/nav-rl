@@ -2120,6 +2120,9 @@ def main():
     ap.add_argument("--image_norm_fix", action="store_true",
                     help="build/patch the policy with normalize_images=False: SB3 divided the image by 255 "
                          "before the extractor divided it again (all DINO arms before 2026-09-22 were blind)")
+    ap.add_argument("--reset_value_net", action="store_true",
+                    help="with --warmstart: re-initialise the VALUE network (value MLP + value output) and keep the "
+                         "policy; for a parent whose value tanh units saturated (scripts/diag_value_head.py), 2026-12-25")
     ap.add_argument("--reset_image_head", action="store_true",
                     help="with --warmstart: zero the image head (Linear+ReLU) so the policy starts exactly as "
                          "the warm-start behaves and grows the image pathway from zero")
@@ -2430,6 +2433,21 @@ def main():
                 _old = float(model.policy.log_std.exp().mean())
                 model.policy.log_std.fill_(float(args.log_std_init))
             print(f"[warmstart] action noise std reset: {_old:.3f} -> {float(np.exp(args.log_std_init)):.3f}", flush=True)
+        if getattr(args, "reset_value_net", False):
+            # 2026-12-25: ours_maplabels' value net was 66% saturated (constant output, explained variance 0) and
+            # ours_nocov's 49%; saturated tanh units get ~zero gradient and do not recover. Fresh value net, same
+            # init SB3 uses (orthogonal, gain sqrt(2) hidden / 1 output); the policy and the shared CNN are kept.
+            import torch as _th
+            _vf = model.policy.mlp_extractor.value_net
+            with _th.no_grad():
+                for _m in list(_vf) + [model.policy.value_net]:
+                    if isinstance(_m, _th.nn.Linear):
+                        _g = 1.0 if _m is model.policy.value_net else float(np.sqrt(2))
+                        _th.nn.init.orthogonal_(_m.weight, gain=_g); _m.bias.zero_()
+            # the optimizer's running moments belong to the old weights: start them over too
+            model.policy.optimizer = model.policy.optimizer_class(model.policy.parameters(), lr=model.lr_schedule(1),
+                                                                  **model.policy.optimizer_kwargs)
+            print("[warmstart] value network re-initialised (policy and CNN kept); optimizer state reset", flush=True)
         _parent_normalize = bool(getattr(model.policy, "normalize_images", True))
         if getattr(args, "image_norm_fix", False):
             # the checkpoint's pickled policy_kwargs carry normalize_images=True: patch the live
