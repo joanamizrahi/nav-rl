@@ -1,0 +1,76 @@
+#!/usr/bin/env python
+"""Is a policy's VALUE network alive? (2026-12-25, ours_maplabels logs explained_variance exactly 0.)
+
+explained_variance = 1 - Var(return - V) / Var(return) is EXACTLY 0 when V is a constant, whatever the constant.
+So the suspicion is a value network that outputs the same number for every observation. This loads checkpoints
+on the CPU (login node, no env needed), feeds the same batch of observations to each, and prints:
+  value spread      std of V over the batch (about 0 = constant = dead)
+  vf tanh saturated share of value-MLP units with |activation| > 0.99 (saturated tanh passes no gradient)
+  pi tanh saturated the same for the policy MLP, for comparison
+  image effect      how much V and the action mean change when only the image changes
+Observations: random images + random goals, plus the image part zeroed -- crude, but a live value network
+must give DIFFERENT values to different goals.
+
+    python scripts/diag_value_head.py label1=/path/ckpt.zip label2=/path/ckpt.zip ...
+"""
+import sys
+
+import numpy as np
+import torch as th
+from stable_baselines3 import PPO
+
+th.set_grad_enabled(False)
+rng = np.random.default_rng(0)
+N = 256
+batch = None
+
+
+def make_batch(space):
+    obs = {}
+    for k, sp in space.spaces.items():
+        if sp.dtype == np.uint8:
+            obs[k] = rng.integers(0, 256, size=(N,) + sp.shape, dtype=np.uint8)
+        else:
+            lo = np.maximum(sp.low, -12.0); hi = np.minimum(sp.high, 12.0)
+            obs[k] = rng.uniform(lo, hi, size=(N,) + sp.shape).astype(np.float32)
+    return obs
+
+
+def tanh_saturation(mlp, x):
+    sat, n = 0, 0
+    for layer in mlp:
+        x = layer(x)
+        if isinstance(layer, th.nn.Tanh):
+            sat += int((x.abs() > 0.99).sum()); n += x.numel()
+    return sat / max(n, 1)
+
+
+for arg in sys.argv[1:]:
+    label, path = arg.split("=", 1)
+    m = PPO.load(path, device="cpu")
+    p = m.policy
+    space = p.observation_space
+    if batch is None:
+        batch = make_batch(space)
+    obs_t, _ = p.obs_to_tensor(batch)
+    feats = p.extract_features(obs_t)
+    if isinstance(feats, tuple):            # separate pi/vf extractors
+        f_pi, f_vf = feats
+    else:
+        f_pi = f_vf = feats
+    v = p.value_net(p.mlp_extractor.forward_critic(f_vf)).squeeze(-1).numpy()
+    a = p.action_net(p.mlp_extractor.forward_actor(f_pi)).numpy()
+    sat_vf = tanh_saturation(p.mlp_extractor.value_net, f_vf)
+    sat_pi = tanh_saturation(p.mlp_extractor.policy_net, f_pi)
+    # same goals, images zeroed: what does the image contribute?
+    b0 = {k: (np.zeros_like(x) if x.dtype == np.uint8 else x) for k, x in batch.items()}
+    o0, _ = p.obs_to_tensor(b0)
+    f0 = p.extract_features(o0)
+    f0_pi, f0_vf = (f0 if isinstance(f0, tuple) else (f0, f0))
+    v0 = p.value_net(p.mlp_extractor.forward_critic(f0_vf)).squeeze(-1).numpy()
+    a0 = p.action_net(p.mlp_extractor.forward_actor(f0_pi)).numpy()
+    print(f"== {label}")
+    print(f"   value: mean {v.mean():9.3f}  spread(std) {v.std():9.5f}  min {v.min():9.3f}  max {v.max():9.3f}")
+    print(f"   value-MLP tanh saturated {100 * sat_vf:5.1f}%   policy-MLP tanh saturated {100 * sat_pi:5.1f}%")
+    print(f"   image effect: |dV| {np.abs(v - v0).mean():.5f}   |d action| {np.abs(a - a0).mean():.5f}   "
+          f"noise std {float(p.log_std.exp().mean()):.3f}   value-net weight norm {float(p.value_net.weight.norm()):.4f}")
