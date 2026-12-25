@@ -31,6 +31,16 @@ RUNS = {
     "56709079": ("ours +corner std0.5 (from 250k)", True, "ours", "56658230"),
     "56709080": ("ours_nocov +corner std0.5 (from 250k)", True, "ours_nocov", "56663081"),
     "56709121": ("ours_maplabels +corner std0.5 (from 240k)", True, "ours_maplabels", "56663082"),
+    # 2026-12-25 second continuations (ours/nocov +100k; maplabels +40k test with a fresh value net)
+    "56729615": ("ours +corner2 (from 310k)", True, "ours", "56709079"),
+    "56729616": ("ours_nocov +corner2 freshVF (from 310k)", True, "ours_nocov", "56709080"),
+    "56729617": ("ours_maplabels +corner2 freshVF TEST (from 300k)", True, "ours_maplabels", "56709121"),
+    # offline CQL with the actor anchored to the recorded actions (not PPO: no panels, renamed only)
+    "56729721": ("CQL alpha1 bc-anchor1", False, None, None),
+    "56729722": ("CQL alpha1 bc-anchor5", False, None, None),
+    "56726647": ("DEAD CQL alpha1 (diverged)", False, None, None),
+    "56726649": ("DEAD CQL alpha0.3 (diverged)", False, None, None),
+    "56709652": ("DEAD CQL alpha5 (diverged)", False, None, None),
     "56657869": ("TEST expanse-localout", False, None, None),
     "56644266": ("DEAD ours (home quota)", False, None, None),
     "56644267": ("DEAD paper (home quota)", False, None, None),
@@ -58,7 +68,7 @@ def main():
     found = {}
     for r in api.runs(path):
         for j, (nice, keep, _fam, _par) in RUNS.items():
-            if r.name.endswith(f"-j{j}") or r.name == nice:
+            if r.name.endswith(f"-j{j}") or r.name.endswith(f"_j{j}") or r.name == nice:   # offline runs use _j
                 found[j] = r
                 if a.rename and r.name != nice:
                     print(f"rename  {r.name}  ->  {nice}")
