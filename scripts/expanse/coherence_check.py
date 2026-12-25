@@ -51,7 +51,9 @@ def main():
             m = h[k].notna()
             x, y = h[sk][m].to_numpy(), h[k][m].to_numpy()
             vals.append(float(np.mean(y[len(y) // 2:])) if len(y) else float("nan"))
-            axes[i].plot(x, np.convolve(y, np.ones(5) / 5, mode="same") if len(y) > 5 else y,
+            # centred rolling mean that shrinks at the ends (np.convolve 'same' padded with zeros -> fake dips at run ends)
+            ys = h[k][m].rolling(5, center=True, min_periods=1).mean().to_numpy()
+            axes[i].plot(x, ys,
                          color=COLORS[fam], ls="--" if parent else "-", label=nice)
             axes[i].set_title(k); axes[i].grid(alpha=.3)
         print(f"{nice:42s} " + " ".join(f"{v:14.4f}" for v in vals))
