@@ -405,7 +405,14 @@ def train(args):
                 na_lp = nd.log_prob(na).sum(-1)                                   # (n,B)
                 na_c = na.clamp(-1, 1)
                 f1t, f2t = q1_t.features(nobs), q2_t.features(nobs)
-                tq = th.min(q1_t.q(f1t, na_c[0]), q2_t.q(f2t, na_c[0]))
+                if args.backup_mean:
+                    # 2026-12-25: back up from the policy's MEAN action. The BC warm-up (+entropy) leaves the policy at
+                    # std ~1 on each of 16 numbers in [-1,1]: one sampled next action is nearly random, the CQL penalty
+                    # (rightly) scores it low, and every target inherited that -> q_data sank (-97 at 17k, gap ~0).
+                    a_next = nd.mean.clamp(-1, 1)
+                    tq = th.min(q1_t.q(f1t, a_next), q2_t.q(f2t, a_next))
+                else:
+                    tq = th.min(q1_t.q(f1t, na_c[0]), q2_t.q(f2t, na_c[0]))
                 if args.backup_entropy:
                     tq = tq - alpha * na_lp[0]
                 y = b["rew"] + args.gamma * (1.0 - b["term"]) * tq
@@ -621,6 +628,7 @@ def build_parser():
     ap.add_argument("--gamma", type=float, default=0.99, help="per DECISION (one transition = chunk sub-steps)")
     ap.add_argument("--tau", type=float, default=0.005)
     ap.add_argument("--cql_alpha", type=float, default=5.0)
+    ap.add_argument("--backup_mean", action="store_true", help="TD target from the policy's mean next action, not one sample")
     ap.add_argument("--cql_no_is", action="store_true",
                     help="gap from the sampled actions' Q only (no log-density weights); 0 = they score like the data")
     ap.add_argument("--cql_target_gap", type=float, default=None,

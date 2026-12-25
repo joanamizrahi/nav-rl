@@ -79,11 +79,12 @@ def main():
     ap.add_argument("--ckpt", required=True); ap.add_argument("--env_config", required=True)
     ap.add_argument("--video", required=True); ap.add_argument("--poses", required=True)
     ap.add_argument("--goal_frame", type=int, default=-1, help="goal = the walk's position at this frame (-1 = last)")
+    ap.add_argument("--goal_xy", type=float, nargs=2, default=None, help="goal in the poses' metric frame (overrides --goal_frame)")
     ap.add_argument("--start", type=int, default=0); ap.add_argument("--end", type=int, default=None)
     ap.add_argument("--move_m", type=float, default=None,
                     help="policy metres per move for the frame-stack spacing (default: read from --move_m_from or 0.06)")
     ap.add_argument("--label", default=None); ap.add_argument("--out", required=True)
-    ap.add_argument("--inset_m", type=float, default=3.0, help="half-width of the top-down inset, metres")
+    ap.add_argument("--inset_m", type=float, default=1.0, help="half-width of the top-down inset, metres (plans are ~0.3-0.6 m)")
     ap.add_argument("--fps", type=float, default=4.0)
     a = ap.parse_args()
 
@@ -109,6 +110,9 @@ def main():
     arc = np.r_[0, np.cumsum(np.linalg.norm(np.diff(pos[:n], axis=0), axis=1))]
     gi = a.goal_frame if a.goal_frame >= 0 else n - 1
     goal = pos[gi]
+    if a.goal_xy is not None:
+        goal = np.asarray(a.goal_xy, float)
+        gi = int(np.argmin(np.linalg.norm(pos[:n] - goal, axis=1)))      # run up to the walk's nearest frame
     move_m = a.move_m if a.move_m is not None else 0.06
     near_ground = cam_h * K[1, 1] / (H - K[1, 2])      # nearest ground distance that is still inside the image
     label = a.label or Path(a.ckpt).stem
@@ -164,12 +168,13 @@ def main():
                     (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2, cv2.LINE_AA)
 
         # top-down inset: robot at the bottom centre, forward = up
-        S = 160; ppm = S / (2 * a.inset_m)
+        S = 200; ppm = S / (2 * a.inset_m)
         ins = np.full((S, S, 3), 40, np.uint8)
         org = np.array([S / 2, S * 0.8])
         t = lambda pr: tuple(int(v) for v in (org + np.array([-pr[1], -pr[0]]) * ppm))   # robot (x fwd, y left) -> px
-        for r in range(1, int(a.inset_m * 2) + 1):
-            cv2.circle(ins, t((0, 0)), int(r * ppm), (70, 70, 70), 1)
+        ring = 0.25 if a.inset_m <= 1.5 else 1.0
+        for r in range(1, int(2 * a.inset_m / ring) + 1):
+            cv2.circle(ins, t((0, 0)), int(r * ring * ppm), (75, 75, 75), 1)
         walk = to_robot(P, pos[:n])
         cv2.polylines(ins, [np.array([t(w) for w in walk], np.int32)], False, (255, 255, 0), 1, cv2.LINE_AA)
         gp = t(g)
@@ -178,12 +183,13 @@ def main():
         else:
             d = np.array(gp, float) - org; d = d / (np.linalg.norm(d) + 1e-9)
             cv2.arrowedLine(ins, t((0, 0)), tuple(int(v) for v in org + d * S * 0.45), (0, 220, 0), 2, tipLength=0.2)
-        cv2.polylines(ins, [np.array([t((0, 0))] + [t(p) for p in plan_r], np.int32)], False, (0, 140, 255), 2, cv2.LINE_AA)
+        tri = np.array([t((0.0, 0)), t((-0.12, 0.07)), t((-0.12, -0.07))], np.int32)   # robot: nose at its position
+        cv2.polylines(ins, [np.array([t((0, 0))] + [t(p) for p in plan_r], np.int32)], False, (0, 140, 255), 4, cv2.LINE_AA)
         for p in plan_r:
-            cv2.circle(ins, t(p), 3, (0, 140, 255), -1)
-        tri = np.array([t((0.25, 0)), t((-0.15, 0.12)), t((-0.15, -0.12))], np.int32)
+            cv2.circle(ins, t(p), 5, (0, 140, 255), -1, cv2.LINE_AA)
+            cv2.circle(ins, t(p), 5, (0, 0, 0), 1, cv2.LINE_AA)
         cv2.fillPoly(ins, [tri], (255, 255, 255))
-        cv2.putText(ins, "top-down, rings 1 m", (4, 12), cv2.FONT_HERSHEY_SIMPLEX, 0.33, (220, 220, 220), 1)
+        cv2.putText(ins, f"top-down, rings {ring:g} m  plan {plan_len:.2f} m", (4, 12), cv2.FONT_HERSHEY_SIMPLEX, 0.36, (220, 220, 220), 1)
         img[H - S - 4:H - 4, W - S - 4:W - 4] = ins
         if vw is None:
             vw = cv2.VideoWriter(str(out.with_suffix(".tmp.mp4")), cv2.VideoWriter_fourcc(*"mp4v"), a.fps, (W, H))
