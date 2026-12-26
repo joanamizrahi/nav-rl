@@ -21,6 +21,10 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -z "${SCENES// }" ] && SCENES="$EVAL_CORE"
+# 2026-12-26: without EVALTAG the eval dir is named after the TRAINING RUN, cut to 110 chars. ours and ours_nocov
+# share those first 110 chars (the coherence knob comes later), so their 410k evals wrote into the SAME folder and the
+# later upload overwrote the earlier one. Default to one folder per training job: outputs/evals/auto/j<JOB>/<scene>_...
+export EVALTAG=${EVALTAG:-auto/j${JOB}}
 
 OUT=/scratch/m000204-pm07b/joana/outputs
 SEM=${LIVECKPT:-/scratch/m000204-pm07b/joana/runs/train_semantic_v35b_p6_ppl5/checkpoint-epoch-3.safetensors}
@@ -46,7 +50,7 @@ fi
 [ -f "$C" ] || { echo "REFUSED: no checkpoint $C"; exit 1; }
 CUR=$(python3 -c "import json;print(json.load(open('$D/curriculum_state.json'))['goal_dist'])" 2>/dev/null || echo "none")
 
-echo "=== eval job $JOB   $(basename "$C")   curriculum reached ${CUR} m"
+echo "=== eval job $JOB   $(basename "$C")   curriculum reached ${CUR} m   -> outputs/evals/${EVALTAG}/"
 for S in $SCENES; do
     LINE=$(awk -v s="$S" '$1==s {print; exit}' <<< "$EVAL_SCENES")
     [ -n "$LINE" ] || { echo "REFUSED: $S is not in configs/eval_scenes.env"; exit 1; }
