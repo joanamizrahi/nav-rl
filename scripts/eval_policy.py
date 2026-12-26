@@ -925,7 +925,21 @@ def main():
         model = MapExpert(env)
         print(f"[expert] map-driven scripted expert (no policy loaded; env from {args.checkpoint})", flush=True)
     else:
-        model = PPO.load(args.checkpoint, env=env, device="cuda")
+        try:
+            model = PPO.load(args.checkpoint, env=env, device="cuda")
+        except (ValueError, ModuleNotFoundError, AttributeError, TypeError) as _e:
+            # 2026-12-26: a checkpoint pickled under numpy 2 (Marlowe; the published policy 503294) cannot unpickle
+            # its spaces (numpy-2 PCG64 BitGenerator) or training bookkeeping under numpy 1 (Expanse). None of those
+            # are needed to EVALUATE: take the spaces from this env and drop the bookkeeping. The network weights and
+            # the policy class still load from the zip; a wrong input shape still fails in the network itself, and
+            # the env adoption checks above already passed.
+            print(f"[eval] plain load failed ({type(_e).__name__}: {_e}); retrying with spaces from the env and "
+                  f"training bookkeeping skipped (numpy-version pickle)", flush=True)
+            _wrapped = PPO._wrap_env(env, verbose=0)      # same wrapping PPO.load applies (VecTransposeImage)
+            _co = {"observation_space": _wrapped.observation_space, "action_space": _wrapped.action_space,
+                   "lr_schedule": (lambda _: 0.0), "clip_range": (lambda _: 0.2), "_last_obs": None,
+                   "_last_episode_starts": None, "ep_info_buffer": None, "ep_success_buffer": None}
+            model = PPO.load(args.checkpoint, env=env, device="cuda", custom_objects=_co)
         print(f"loaded {args.checkpoint}", flush=True)
         # IMAGE CHECK (2026-09-22): report whether this policy reacts to its image; refuse a
         # post-fix checkpoint (env_config image_norm_fix) that is being evaluated with the double /255
