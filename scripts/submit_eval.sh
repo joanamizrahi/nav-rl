@@ -37,7 +37,9 @@ done
 if [ -n "$CKPT_WANT" ]; then
     C=$D/checkpoints/ppo_${CKPT_WANT}_steps.zip
 else
-    LATEST=$(cd "$D/checkpoints" 2>/dev/null && ls ppo_*_steps.zip 2>/dev/null | sort -t_ -k2 -n | tail -1)
+    # `|| LATEST=""`: with set -euo pipefail an EMPTY checkpoints dir made this line end the script silently
+    # (2026-12-26, after archived checkpoints were deleted from home); now it reaches the REFUSED message below
+    LATEST=$(cd "$D/checkpoints" 2>/dev/null && ls ppo_*_steps.zip 2>/dev/null | sort -t_ -k2 -n | tail -1) || LATEST=""
     if [ -z "$LATEST" ]; then
         # a continuation writes nothing until it passes its first checkpoint boundary
         NOW=$(python3 -c "import json;print(int(json.load(open('$D/curriculum_state.json'))['num_timesteps']))" 2>/dev/null || echo "")
