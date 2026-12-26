@@ -80,3 +80,15 @@ for arg in sys.argv[1:]:
     print(f"   value-MLP tanh saturated {100 * sat_vf:5.1f}%   policy-MLP tanh saturated {100 * sat_pi:5.1f}%")
     print(f"   image effect: |dV| {np.abs(v - v0).mean():.5f}   |d action| {np.abs(a - a0).mean():.5f}   "
           f"noise std {float(p.log_std.exp().mean()):.3f}   value-net weight norm {float(p.value_net.weight.norm()):.4f}")
+    # 2026-12-26: maplabels' FRESH value net (RESETVF) kept explained variance at 0.0000-0.0009 for 12k steps. The reset
+    # re-initialises only the value MLP; it still reads the kept CNN's features. If those are huge, a brand-new tanh
+    # layer saturates on its first input and cannot learn either. Measure the features and a fresh layer on them.
+    fv = f_vf.detach()
+    first = next(l for l in p.mlp_extractor.value_net if isinstance(l, th.nn.Linear))
+    fresh = th.nn.Linear(first.in_features, first.out_features)
+    th.nn.init.orthogonal_(fresh.weight, gain=np.sqrt(2)); th.nn.init.zeros_(fresh.bias)
+    z_fresh = fresh(fv); z_now = first(fv)
+    print(f"   CNN features into the value net: mean |f| {fv.abs().mean():.3f}  max |f| {fv.abs().max():.2f}  "
+          f"norm/sample {fv.norm(dim=-1).mean():.2f}  (dim {fv.shape[-1]})")
+    print(f"   first value layer |z|>3 (tanh flat): current {100 * (z_now.abs() > 3).float().mean():5.1f}%   "
+          f"FRESH init {100 * (z_fresh.abs() > 3).float().mean():5.1f}%   (fresh near 0% = a reset can learn)")
