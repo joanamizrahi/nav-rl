@@ -24,6 +24,18 @@ from pathlib import Path
 import sys
 
 import numpy as np
+# 2026-12-26: checkpoints saved under numpy 2 (Marlowe) pickle references to numpy._core.*, which numpy 1 (Expanse's
+# neoverse env) does not have -> PPO.load died with "No module named 'numpy._core.numeric'" (published policy, 503294).
+# Alias numpy 2's module names onto numpy 1's so those pickles load. No effect under numpy 2.
+if int(np.__version__.split(".")[0]) < 2:
+    import importlib as _il
+    import numpy.core as _npc
+    sys.modules.setdefault("numpy._core", _npc)
+    for _m in ("numeric", "multiarray", "_multiarray_umath", "fromnumeric", "umath"):
+        try:
+            sys.modules.setdefault(f"numpy._core.{_m}", _il.import_module(f"numpy.core.{_m}"))
+        except ImportError:
+            pass
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
