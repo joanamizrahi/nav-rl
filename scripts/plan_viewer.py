@@ -79,7 +79,8 @@ def main():
     ap.add_argument("--ckpt", required=True); ap.add_argument("--env_config", required=True)
     ap.add_argument("--video", required=True); ap.add_argument("--poses", required=True)
     ap.add_argument("--goal_frame", type=int, default=-1, help="goal = the walk's position at this frame (-1 = last)")
-    ap.add_argument("--goal_xy", type=float, nargs=2, default=None, help="goal in the poses' metric frame (overrides --goal_frame)")
+    ap.add_argument("--goal_xy", type=float, nargs=2, default=None, help="goal in the SIMULATOR's frame, as configs/eval_scenes.env GOAL_XY (overrides --goal_frame)")
+    ap.add_argument("--no_flip", action="store_true", help="use the poses' frame as is (WRONG for the simulator; debugging only)")
     ap.add_argument("--start", type=int, default=0); ap.add_argument("--end", type=int, default=None)
     ap.add_argument("--move_m", type=float, default=None,
                     help="policy metres per move for the frame-stack spacing (default: read from --move_m_from or 0.06)")
@@ -101,7 +102,12 @@ def main():
 
     frames = load_frames(Path(a.video).expanduser())
     ps = np.load(Path(a.poses).expanduser())
-    pos = np.asarray(ps["positions"], float)[:, :2]; hd = np.asarray(ps["headings"], float)
+    pos = np.asarray(ps["positions"], float)[:, :2].copy(); hd = np.asarray(ps["headings"], float)[:, :2].copy()
+    if not a.no_flip:
+        # 2026-12-26: the SIMULATOR's world is the poses' frame mirrored in y (eval spawns match walk frames only after
+        # flipping: quad2_04 0.17-0.34 m flipped vs 1.5-2.8 m not; eval goal 13.07,+7.78 sits by the walk at y=-7.78).
+        # Without the flip the policy was handed the goal on the WRONG SIDE. --goal_xy is in the simulator's frame.
+        pos[:, 1] *= -1.0; hd[:, 1] *= -1.0
     yaw = np.arctan2(hd[:, 1], hd[:, 0]); K = np.asarray(ps["K"], float); cam_h = float(ps["camera_height_m"])
     n = min(len(frames), len(pos))
     H, W = frames[0].shape[:2]
