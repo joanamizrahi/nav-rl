@@ -94,10 +94,15 @@ for s in scenes:
             pts = walk[sf][None] + t[:, None] * (walk[gf] - walk[sf])[None]
             rr = ((pts[:, 1] - g.y0) / RES).astype(int).clip(0, L.shape[0] - 1)
             qq = ((pts[:, 0] - g.x0) / RES).astype(int).clip(0, L.shape[1] - 1)
-            blk = bool(nt[rr, qq].any())
+            # blocked = the line runs through >= 0.6 m of non-walkable ground (single noise specks do not count)
+            blk = float(nt[rr, qq].sum()) * 0.05 >= 0.6
             geo = D[k, idx[rs, qs]] if D is not None else np.inf
             det = geo / d if np.isfinite(geo) else np.inf
             row[band][0] += 1; row[band][1] += blk; row[band][2] += det >= 1.3
+            if s == "quad2_00" and sf == 8 and gf == 55:     # the far-corner eval pair: known answer (8.1 m / 13.6 m walk)
+                print(f"  CHECK quad2_00 spawn 8 -> goal 55: straight {d:.2f} m, walkable path {geo:.2f} m, ratio {det:.2f}, "
+                      f"non-walkable along the line {nt[rr, qq].sum() * 0.05:.2f} m, spawn cell walkable "
+                      f"{bool(walkable[rs, qs])}, goal cell walkable {bool(walkable[cell(walk[gf])])}")
             if blk and d >= 6:
                 blocked_lines.append((walk[sf], walk[gf]))
     for b in BANDS:
