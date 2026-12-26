@@ -88,6 +88,9 @@ for S in $SCENES; do
     _sb=()
     case "$PWD" in /home/*/wn/*) export LOCALOUT=${LOCALOUT:-1};; esac
     [ "${LOCALOUT:-0}" = "1" ] && _sb=(-o /dev/null -e /dev/null)
+    # DEBUGLOG=1 (2026-12-26): keep Slurm's own stdout/stderr in ~/wn/ -- a job that dies before eval_policy.sh's
+    # LOCALOUT block uploads its log (the published policy's far-corner eval failed twice in 7 s) leaves nothing else
+    [ "${DEBUGLOG:-0}" = "1" ] && _sb=(-o "$HOME/wn/slurm-eval-%j.out" -e "$HOME/wn/slurm-eval-%j.err")
     if _jid=$(sbatch --parsable --export=ALL ${_sb[@]+"${_sb[@]}"} scripts/slurm/eval_policy.sh 2>&1); then
         echo "        submitted: job $_jid${CHUNKEXEC:+  (replans every $CHUNKEXEC moves)}"
     else
