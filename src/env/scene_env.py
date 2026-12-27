@@ -1636,6 +1636,11 @@ class SceneEnv(gym.Env if gym is not None else object):
         # 2026-11-28 (Joana: "i want to be able to see the trajectories for the chunk 5 output"): the pose after
         # every sub-action of this decision, [x, y, yaw], so an eval can draw the 5-step plan as driven.
         self._chunk_poses = []
+        # 2026-12-27: the full 4x4 pose after every sub-move, consumed by VecLiveEnv._render_and_inject so the world
+        # model's pose history holds the robot's real path (moves 0.25 m apart, as in eval) instead of one pose per
+        # decision -- a decision that travelled > 0.5 m wiped the history and the frame was rendered from an
+        # invented walk-in (cold_history). See vec_live_env.push_history.
+        self._chunk_pose_mats = []
         if k == 1:
             return self._step_single(action)
         total_r, agg = 0.0, None
@@ -1645,6 +1650,7 @@ class SceneEnv(gym.Env if gym is not None else object):
             obs, r, terminated, truncated, info = self._step_single(
                 action[2 * i:2 * i + 2])
             _P = self._robot_pose_world
+            self._chunk_pose_mats.append(np.asarray(_P, dtype=np.float64).copy())
             self._chunk_poses.append([round(float(_P[0, 3]), 3), round(float(_P[1, 3]), 3),
                                       round(float(np.arctan2(_P[1, 0], _P[0, 0])), 3)])
             total_r += float(r)
@@ -2157,6 +2163,12 @@ class SceneEnv(gym.Env if gym is not None else object):
         info["total"] = reward
         info["dist_to_goal"] = dist_to_goal
         info["reached_goal"] = terminated
+        # time_limit (2026-12-27, decision D10): crashes, void/coverage kills and halts set `truncated` (terminated is
+        # reserved for the goal so that reached_goal == terminated), and the vec env used to mark EVERY truncation as
+        # TimeLimit.truncated -- so SB3 added gamma * V(crash state) to the crash penalty, as if the robot could have
+        # carried on. Only the step budget is a real time limit; the vec env reads this flag.
+        info["time_limit"] = bool(truncated and not terminated and self._steps >= self.cfg.max_steps
+                                  and crash == 0.0 and coh_crash == 0.0 and not halted)
         # reward_scale (2026-08-28): shrink the WHOLE reward uniformly (ratios
         # preserved) so +-1000 terminals stop blowing up the critic's targets
         # (value_loss ~1e5 in the batch-1 RW5 trio). Info keys stay unscaled

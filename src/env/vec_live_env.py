@@ -54,6 +54,14 @@ class BatchedLiveDiffusedBackend(LiveDiffusedBackend):
         self._hists: dict[int, list] = {}
         self.hist_jump_m = 0.5      # a pose jump beyond this drops the history (reset)
 
+    def push_history(self, robot_id: int, pose_nav: np.ndarray) -> None:
+        """Append a pose the robot passed through WITHOUT rendering it (2026-12-27). The batched path renders once per
+        decision, i.e. every K moves (up to 2 m at K=8); feeding the intermediate moves first keeps the generator's
+        context the robot's real recent path, 0.25 m apart, exactly as in eval (which renders every move), and stops
+        the > hist_jump_m rule from wiping the history on every fast decision."""
+        pose_recon, _ = self._pose_nav_to_recon(pose_nav)
+        self._robot_hist(robot_id, pose_recon.astype(np.float32))
+
     def _robot_hist(self, robot_id: int, pose_recon: np.ndarray) -> list:
         from .live_backend import cold_history, respace_history, INTERP_PATH_LEN
         hist = self._hists.get(robot_id, [])
@@ -389,6 +397,16 @@ class LiveVecEnv(VecEnv):
     def _render_and_inject(self, idxs: list) -> None:
         if not idxs:
             return
+        # 2026-12-27: first push the poses of this decision's earlier sub-moves into each robot's generator history
+        # (see push_history), then render at the final pose. Consumed once, so the terminal render and the reset
+        # render that follow in the same step do not push them twice.
+        _push = getattr(self.backend, "push_history", None)
+        for i in idxs:
+            _mats = getattr(self.envs[i], "_chunk_pose_mats", None) or []
+            if _push is not None:
+                for _P in _mats[:-1]:
+                    _push(i, _P)
+            self.envs[i]._chunk_pose_mats = []
         items = [(i, self.envs[i]._robot_pose_world) for i in idxs]
         results = self.backend.render_batch(items)
         # last_alpha is indexed by POSITION IN THE BATCH, not by env id — the
@@ -445,7 +463,10 @@ class LiveVecEnv(VecEnv):
             rewards[i] = r
             dones[i] = bool(term or trunc)
             info = dict(info)
-            info["TimeLimit.truncated"] = bool(trunc and not term)
+            # D10 (2026-12-27): only a real step-budget cut-off bootstraps from V(next state); a crash, void/coverage
+            # kill or halt is an END (no future). Scene-rotation cut-offs are marked True further down. Envs that do not
+            # report time_limit keep the old behaviour.
+            info["TimeLimit.truncated"] = bool(trunc and not term and info.get("time_limit", True))
             # Which scene produced this step. Nothing logged it, so a reward
             # sawtooth caused by rotation was indistinguishable from the policy
             # getting worse, and the ~10% of episodes force-truncated at a

@@ -332,6 +332,11 @@ class CalibratedRealWorldBackend(RealWorldBackend):
         pos = np.asarray(cal.positions)[:, :2]
         dirs = [cal.walk_direction(k) for k in range(len(pos))]
         lo_d, hi_d = (float(rng_lo_hi[0]), float(rng_lo_hi[1])) if rng_lo_hi else (1.0, 1e9)
+        # 2026-12-27 (goal audit): goals can only come from goal_frame_range (sample_goal_position caps them at e.g.
+        # frame 70), but this search accepted spawns whose only corner goal lay beyond it; the goal draw then found no
+        # corner candidate and fell back to a short ahead goal. Search the SAME window the goal draw uses.
+        _gfr = getattr(self.cfg, "goal_frame_range", None)
+        g_lo, g_hi = ((int(_gfr[0]), min(int(_gfr[1]), len(pos) - 1)) if _gfr is not None else (0, len(pos) - 1))
         beyond = float(getattr(self.cfg, "goal_turn_beyond_m", 0.0) or 0.0)
         arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pos, axis=0), axis=1))])
         keep = []
@@ -356,7 +361,8 @@ class CalibratedRealWorldBackend(RealWorldBackend):
                     else:
                         continue
                 # a usable GOAL frame: ahead, in the band, still bent, and `beyond` m of walk past the bend
-                if ahead[k] and lo_d <= d[k] <= hi_d and turn <= bend <= 150.0 and arc[k] - arc[kb] >= beyond:
+                if (g_lo <= k <= g_hi and ahead[k] and lo_d <= d[k] <= hi_d and turn <= bend <= 150.0
+                        and arc[k] - arc[kb] >= beyond):
                     keep.append(f); break
         return keep
 

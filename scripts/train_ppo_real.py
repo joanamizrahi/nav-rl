@@ -1410,11 +1410,13 @@ def make_live_vec_env(args):
         e.semantic_backend = InjectedLabelBackend(e)
         envs.append(e)
     _start = int(getattr(args, "scene_start_idx", 0) or 0) % max(1, len(scenes))
-    if _start:
-        world.load_scene(scenes[_start])
-        for e in envs:
-            e.scene_ids = [scenes[_start]]
-        print(f"[make_live_vec_env] worker starts on {scenes[_start]} (index {_start})", flush=True)
+    # 2026-12-27 (goal audit): `if _start:` skipped worker 0 (start index 0), whose robots kept ALL scenes in scene_ids
+    # until the first rotation; each reset then loaded a random scene and the batched render drew every robot with
+    # the LAST-loaded scene (wrong-scene frames for ~3000 steps). Every worker now starts pinned to one scene.
+    world.load_scene(scenes[_start])
+    for e in envs:
+        e.scene_ids = [scenes[_start]]
+    print(f"[make_live_vec_env] worker starts on {scenes[_start]} (index {_start})", flush=True)
     return VecMonitor(LiveVecEnv(envs, world, scenes=scenes,
                                  rotate_every=getattr(args, "scene_rotate", 0),
                                  start_idx=_start))
