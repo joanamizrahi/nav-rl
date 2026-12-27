@@ -2201,12 +2201,22 @@ class SceneEnv(gym.Env if gym is not None else object):
             if getattr(self, "_rgb_hist", None) is None:
                 self._rgb_hist, self._rgb_hist_key = [], None
             _need = (_k - 1) * _st + 1                        # frames to remember for this stride
-            if not self._rgb_hist:
-                self._rgb_hist = [rgb] * _need                   # episode start: repeat the first view
+            # 2026-12-27 FIX (found by the launch-path review): in the batched live path (defer_render) nothing is
+            # rendered between the K sub-moves of a chunk, so each sub-move appended the OLD frame, and the new frame
+            # the vec env injects after the chunk arrived under the SAME key and was dropped. The policy's newest view
+            # in training was therefore one DECISION old (and an episode began with the PREVIOUS episode's last frame,
+            # or black on the very first reset), while evaluation (renders every sub-move) saw the current view.
+            # Now: a repeat call for the same step OVERWRITES the newest entry (the injected render replaces the stale
+            # copy), and at step 0 the whole history is refilled with the spawn view. With stride = K the stack is the
+            # three decision-boundary views [t-2, t-1, t] in both training and evaluation.
+            if not self._rgb_hist or _key[1] == 0:
+                self._rgb_hist = [rgb] * _need                   # episode start: repeat the (latest) first view
                 self._rgb_hist_key = _key
             elif self._rgb_hist_key != _key:
                 self._rgb_hist = (self._rgb_hist + [rgb])[-_need:]
                 self._rgb_hist_key = _key
+            else:
+                self._rgb_hist[-1] = rgb                         # same step called again: keep the latest render
             sel = [self._rgb_hist[-1 - i * _st] for i in range(_k)][::-1]   # oldest ... newest
             rgb = np.concatenate(sel, axis=2)
         return {

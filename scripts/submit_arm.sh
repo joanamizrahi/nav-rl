@@ -25,12 +25,20 @@ done
 BASE=configs/arms/_base_campus.env
 ARMF=configs/arms/${ARM}.env
 # 2026-12-19: the explicit 10 (what every run actually loaded); SCENES_FILE=scenes_campus13 restores the old request
-SCENESF=configs/arms/${SCENES_FILE:-scenes_campus10}.env
+# 2026-12-27: an arm file may name its scene list (SCENES_FILE=scenes_campus11) so the scene set is part of the
+# reviewable arm, not a variable someone has to remember to type. A different value on the command line is refused.
+_ARM_SF=$(grep -oE '^SCENES_FILE=[A-Za-z0-9_]+' "$ARMF" 2>/dev/null | tail -1 | cut -d= -f2 || true)
+if [ -n "${SCENES_FILE:-}" ] && [ -n "$_ARM_SF" ] && [ "$SCENES_FILE" != "$_ARM_SF" ]; then
+    echo "REFUSED: you set SCENES_FILE=$SCENES_FILE but $ARMF sets SCENES_FILE=$_ARM_SF"; exit 1
+fi
+SCENESF=configs/arms/${SCENES_FILE:-${_ARM_SF:-scenes_campus10}}.env
+# a named scene list must load completely (train_ppo_real.py refuses a GPU-memory prune)
+if [ -n "$_ARM_SF" ]; then export REQUIRE_ALL_SCENES=1; fi
 for f in "$BASE" "$ARMF" "$SCENESF"; do [ -f "$f" ] || { echo "no such config: $f"; exit 1; }; done
 
 keys() { grep -oE '^[A-Z][A-Z0-9_]*=' "$1" | tr -d '=' ; }
 # every knob the arm sets must exist in the base, except the few the submitter owns
-OWNED="GPUS TIME MEM CPUS NSTEPS"
+OWNED="GPUS TIME MEM CPUS NSTEPS SCENES_FILE"
 for k in $(keys "$ARMF"); do
     if ! keys "$BASE" | grep -qx "$k" && ! echo "$OWNED" | tr ' ' '\n' | grep -qx "$k"; then
         echo "REFUSED: $ARMF sets $k, which the base does not define. Typo, or add it to $BASE."; exit 1
@@ -95,7 +103,7 @@ else
     echo "    corners      none"
 fi
 echo "    spawns       jitter ${SPAWNJYAW} deg / ${SPAWNJLAT} m, mirror ${MIRROR}"
-echo "    scenes       ${n_scenes} (${n_spawn} spawn lists)"
+echo "    scenes       ${n_scenes} (${n_spawn} spawn lists) from $(basename "$SCENESF"): ${SCENES_LIST}"
 echo "    start        ${WARM:-from scratch}"
 echo "    resources    ${GPUS} GPU, ${MEM}, ${CPUS} cpu, ${TIME}"
 # 2026-12-21: Expanse GPU nodes cannot write /home. On Expanse (repo under /home/*/wn) the job writes to

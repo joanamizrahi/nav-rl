@@ -495,6 +495,24 @@ from src.env.real_calibrated import (
 from src.eval.reward_2d import RewardWeights
 
 
+class CnnNormCallback(BaseCallback):
+    """2026-12-27: log the CNN's RAW (pre-LayerNorm) feature size once per rollout, for the policy's CNN and, with
+    SEPVF, the value net's: train/cnn_norm_pi, train/cnn_norm_vf. The pilot gate needs it flat -- LayerNorm keeps the
+    heads safe but would hide a CNN that keeps growing. Does nothing for extractors without pop_raw_norm."""
+
+    def _on_step(self) -> bool:
+        return True
+
+    def _on_rollout_end(self) -> None:
+        pol = self.model.policy
+        pi = getattr(pol, "pi_features_extractor", None) or getattr(pol, "features_extractor", None)
+        vf = getattr(pol, "vf_features_extractor", None)
+        for tag, ext in (("pi", pi), ("vf", vf if vf is not pi else None)):
+            v = ext.pop_raw_norm() if ext is not None and hasattr(ext, "pop_raw_norm") else None
+            if v is not None:
+                self.logger.record(f"train/cnn_norm_{tag}", v)
+
+
 class WandbImagePanel(BaseCallback):
     """Every N rollouts, log what the policy sees and what it is scored on:
     the first robot of every GPU worker: its current observation, its injected
@@ -836,6 +854,8 @@ def _dump_env_config(args, cfg):
             # the parent checkpoint, so a continued run's full curve can be chained (2026-09-22)
             "warmstart": (str(getattr(args, "warmstart", "")) if getattr(args, "warmstart", None) else ""),
             "image_norm_fix": bool(getattr(args, "image_norm_fix", False)),
+            "feature_norm": bool(getattr(args, "feature_norm", False)),
+            "separate_vf_cnn": bool(getattr(args, "separate_vf_cnn", False)),
             "reset_image_head": bool(getattr(args, "reset_image_head", False)),
             "collision_at_next_pose": bool(getattr(cfg, "collision_at_next_pose", False)),
             "look_ahead_auto": bool(getattr(cfg, "look_ahead_auto", False)),
@@ -1356,6 +1376,12 @@ def make_live_vec_env(args):
                 print(f"[make_live_vec_env] OOM pre-reconstructing {s} — "
                       f"PRUNING scene list to the {len(done)} that fit: "
                       f"{done}", flush=True)
+                # 2026-12-27: an arm that NAMES its scene list (SCENES_FILE, e.g. scenes_campus11 with quad1_04 last)
+                # must train on all of it; submit_arm.sh then exports REQUIRE_ALL_SCENES=1 and a prune stops the run
+                # within minutes instead of silently dropping the scene the list was made for.
+                if os.environ.get("REQUIRE_ALL_SCENES", "0") == "1":
+                    raise SystemExit(f"REFUSED: GPU memory fits only {len(done)} of {len(scenes)} scenes "
+                                     f"({s} and later would be dropped); REQUIRE_ALL_SCENES=1")
                 break
             world._cache[s] = _move_tree_to(world._cache[s], "cpu")
             # Clear the rasterizer's own splat reference (leak suspect #1) and
@@ -2050,6 +2076,10 @@ def main():
                     help="before training, run zero-action steps and print the "
                          "per-component reward budget — the MEASURED cost of "
                          "standing still, which every freezing argument needs")
+    ap.add_argument("--feature_norm", action="store_true",
+                    help="LayerNorm on the NatureCNN image features (FEATNORM; fresh runs only)")
+    ap.add_argument("--separate_vf_cnn", action="store_true",
+                    help="give the value net its own CNN (SB3 share_features_extractor=False; SEPVF, fresh runs only)")
     ap.add_argument("--log_std_init", type=float, default=None,
                     help="starting log std of the action noise (SB3 default 0 = std 1; "
                          "-0.69 = std 0.5)")
@@ -2433,6 +2463,24 @@ def main():
                 _old = float(model.policy.log_std.exp().mean())
                 model.policy.log_std.fill_(float(args.log_std_init))
             print(f"[warmstart] action noise std reset: {_old:.3f} -> {float(np.exp(args.log_std_init)):.3f}", flush=True)
+        # FEATNORM on a warm start would need the parent to have been built with it: a plain CombinedExtractor
+        # checkpoint has no LayerNorm and silently stays without one. Refuse rather than mislabel the run.
+        _has_norm = type(model.policy.features_extractor).__name__ == "NormedCombinedExtractor"
+        if getattr(args, "feature_norm", False) and not _has_norm:
+            raise SystemExit("REFUSED: --feature_norm on a warm start whose checkpoint has no LayerNorm "
+                             "(train from scratch, or drop FEATNORM)")
+        if _has_norm:
+            print("[warmstart] checkpoint has FEATNORM (LayerNorm on image features)", flush=True)
+        _sep = not bool(getattr(model.policy, "share_features_extractor", True))
+        if getattr(args, "separate_vf_cnn", False) and not _sep:
+            raise SystemExit("REFUSED: --separate_vf_cnn on a warm start whose checkpoint shares one CNN "
+                             "(train from scratch, or drop SEPVF)")
+        if _sep:
+            print("[warmstart] checkpoint has SEPVF (separate value CNN)", flush=True)
+        args.feature_norm, args.separate_vf_cnn = bool(_has_norm), bool(_sep)   # env_config re-written below
+        if getattr(args, "reset_value_net", False) and _sep:
+            raise SystemExit("REFUSED: RESETVF with SEPVF would re-initialise the value MLP but keep the value net's "
+                             "own CNN (the part that grew); not supported")
         if getattr(args, "reset_value_net", False):
             # 2026-12-25: ours_maplabels' value net was 66% saturated (constant output, explained variance 0) and
             # ours_nocov's 49%; saturated tanh units get ~zero gradient and do not recover. Fresh value net, same
@@ -2482,6 +2530,10 @@ def main():
                     _n += 1
             print(f"[image check] image head zeroed on {_n} extractor(s): step 0 behaves like the warm-start, "
                   f"the image pathway grows from zero", flush=True)
+        # 2026-12-27: env_config was written from the CLI flags BEFORE the checkpoint was opened, so a continuation
+        # launched without FEATNORM/SEPVF recorded false for a network that has them, and an automatic image-head
+        # reset was recorded false too. Re-write it now, with the network as loaded and every reset decided.
+        _dump_env_config(args, _scene_env_cfg(args))
         print(f"[train_ppo_real] warm-start from {args.warmstart} "
               f"(num_timesteps={model.num_timesteps}, target_kl={model.target_kl})")
     else:
@@ -2496,6 +2548,21 @@ def main():
                 features_extractor_kwargs=_fk)
         if getattr(args, "image_norm_fix", False):
             policy_kwargs["normalize_images"] = False
+        # FEATNORM (2026-12-26): LayerNorm on the NatureCNN's image features (src/policy/encoders.py:
+        # NormedCombinedExtractor). The shared CNN's output grew until the tanh heads saturated in every 3-frame run.
+        if getattr(args, "feature_norm", False):
+            if getattr(args, "encoder", "nature") != "nature":
+                raise SystemExit("REFUSED: --feature_norm is implemented for the nature CNN only")
+            from src.policy.encoders import NormedCombinedExtractor
+            policy_kwargs["features_extractor_class"] = NormedCombinedExtractor
+            print("[train_ppo_real] FEATNORM: LayerNorm on the image features (goal concatenated after, unnormalised)",
+                  flush=True)
+        # SEPVF (2026-12-27, decision D5b): the value loss pushed 9-12x harder on the SHARED CNN than the policy loss
+        # and grew its output until the value MLP saturated. Two CNNs of the same architecture: the policy's is
+        # trained only by the policy loss, the value net's only by the value loss. The robot uses the policy CNN only.
+        if getattr(args, "separate_vf_cnn", False):
+            policy_kwargs["share_features_extractor"] = False
+            print("[train_ppo_real] SEPVF: separate CNN for the value net (share_features_extractor=False)", flush=True)
         # LOGSTD (2026-11-24): starting log std of the Gaussian action noise. SB3 default
         # 0.0 = std 1, which on a -1..1 action range is as wide as the range itself; the
         # paper policy's std only fell 0.99 -> 0.94 in 280k steps. None keeps the default.
@@ -2559,7 +2626,8 @@ def main():
                                     save_path=str(args.output_dir / "checkpoints"),
                                     name_prefix="ppo"),
                  RewardComponentsCallback(
-                     step_size_m=_scene_env_cfg(args).step_size_m)]
+                     step_size_m=_scene_env_cfg(args).step_size_m),
+                 CnnNormCallback()]
     if args.goal_radius_start is not None:
         callbacks.append(GoalRadiusCurriculum(
             args.goal_radius_start, args.goal_radius, args.curriculum_steps,

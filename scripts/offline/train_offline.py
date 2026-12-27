@@ -178,7 +178,7 @@ class _SpacesEnv(gym.Env):
 
 
 def build_ppo(H, W, stack, chunk, encoder="nature", encoder_grid="", log_std_init=None,
-              image_norm_fix=False, seed=0, device="auto", n_steps=128):
+              image_norm_fix=False, seed=0, device="auto", n_steps=128, feature_norm=False, separate_vf_cnn=False):
     """Mirror of scripts/train_ppo_real.py:2452-2486 (cold-start branch of main())."""
     env = DummyVecEnv([lambda: _SpacesEnv(H, W, stack, chunk)])   # PPO wraps VecTransposeImage itself
     policy_kwargs = dict(net_arch=[dict(pi=[64, 64], vf=[64, 64])])
@@ -190,6 +190,13 @@ def build_ppo(H, W, stack, chunk, encoder="nature", encoder_grid="", log_std_ini
         policy_kwargs.update(features_extractor_class=FrozenBackboneExtractor, features_extractor_kwargs=_fk)
     if image_norm_fix:
         policy_kwargs["normalize_images"] = False
+    if feature_norm:                                   # FEATNORM, as train_ppo_real.py (2026-12-26)
+        if encoder != "nature":
+            raise SystemExit("REFUSED: feature_norm is implemented for the nature CNN only")
+        from src.policy.encoders import NormedCombinedExtractor
+        policy_kwargs["features_extractor_class"] = NormedCombinedExtractor
+    if separate_vf_cnn:                                # SEPVF, as train_ppo_real.py (2026-12-27)
+        policy_kwargs["share_features_extractor"] = False
     if log_std_init is not None:
         policy_kwargs["log_std_init"] = float(log_std_init)
     model = PPO("MultiInputPolicy", env, policy_kwargs=policy_kwargs, verbose=0, seed=seed,
@@ -281,6 +288,8 @@ def write_env_config(args, out_dir: Path, data: OfflineData, stack, chunk, encod
     ref["action_chunk"] = int(chunk)
     ref["encoder"] = encoder
     ref["image_norm_fix"] = bool(args.image_norm_fix)
+    ref["feature_norm"] = bool(_feature_norm(args))
+    ref["separate_vf_cnn"] = bool(_ref_flag(args, "separate_vf_cnn"))
     ref["reset_image_head"] = False
     ref["warmstart"] = ""
     ref["offline_training"] = {
@@ -291,6 +300,18 @@ def write_env_config(args, out_dir: Path, data: OfflineData, stack, chunk, encod
         "dataset_meta": data.meta, "obs_hw": [data.H, data.W]}
     (out_dir / "env_config.json").write_text(json.dumps(ref, indent=2, default=str))
     return ref
+
+
+def _ref_flag(args, key):
+    """A network flag (separate_vf_cnn, ...) follows the reference run: the offline policy must be the same network."""
+    ref = json.loads(Path(args.ref_env_config).read_text()) if args.ref_env_config else {}
+    return bool(ref.get(key, False))
+
+
+def _feature_norm(args):
+    """FEATNORM follows the reference run (the offline policy must be the same network); --feature_norm forces it."""
+    ref = json.loads(Path(args.ref_env_config).read_text()) if args.ref_env_config else {}
+    return bool(args.feature_norm or ref.get("feature_norm", False))
 
 
 def resolve_arch(args):
@@ -335,7 +356,8 @@ def train(args):
 
     model = build_ppo(data.H, data.W, stack, chunk, encoder=encoder, encoder_grid=args.encoder_grid,
                       log_std_init=args.log_std_init, image_norm_fix=args.image_norm_fix, seed=args.seed,
-                      device=device)
+                      device=device, feature_norm=_feature_norm(args),
+                      separate_vf_cnn=_ref_flag(args, "separate_vf_cnn"))
     policy = model.policy
     policy.train()
     act_dim = 2 * chunk
@@ -425,19 +447,21 @@ def train(args):
                 f = qn.features(obs)
                 qd = qn.q(f, a_data)
                 td = F.mse_loss(qd, y)
-                fn = qn.features(nobs)
+                # 2026-12-27 fix: the third penalty term is Q(s, a') with a' ~ pi(.|s') (CQL's official code: the
+                # next state's policy actions scored at the CURRENT state). It read Q(s', a'), which penalised the
+                # next state's values instead of widening the action support at s.
                 if args.cql_no_is:
                     # 2026-12-25: plain soft-max of the sampled actions' Q, no importance weights. With 16 action
                     # numbers the log-density corrections (~+-20) were larger than Q itself (~10): a HEALTHY critic
                     # (penalty off, q_data = 10.07 = the data's true return) still read a gap of 15-25, so a fixed
                     # penalty kept pushing every Q down without end. Minus log(3n), gap = 0 means "sampled actions
                     # score like the recorded one"; use with --cql_target_gap 0 (Lagrange).
-                    cat = th.cat([qn.q(f, ra), qn.q(f, ca_c), qn.q(fn, na_c)], 0)  # (3n,B)
+                    cat = th.cat([qn.q(f, ra), qn.q(f, ca_c), qn.q(f, na_c)], 0)   # (3n,B)
                     lse = th.logsumexp(cat / args.cql_temp, 0) * args.cql_temp - math.log(cat.shape[0]) * args.cql_temp
                 else:
                     cat = th.cat([qn.q(f, ra) - log_unif,
                                   qn.q(f, ca_c) - ca_lp,
-                                  qn.q(fn, na_c) - na_lp], 0)                      # (3n,B)  CQL(H), importance-weighted
+                                  qn.q(f, na_c) - na_lp], 0)                       # (3n,B)  CQL(H), importance-weighted
                     lse = th.logsumexp(cat / args.cql_temp, 0) * args.cql_temp
                 gap = (lse - qd).mean()
                 if args.cql_target_gap is not None:
@@ -608,6 +632,7 @@ def build_parser():
     ap.add_argument("--chunk", type=int, default=0, help="actions per decision: 8 = ours, 1 = paper (0 = from ref)")
     ap.add_argument("--encoder", type=str, default="", help="nature (default from ref)")
     ap.add_argument("--encoder_grid", type=str, default="")
+    ap.add_argument("--feature_norm", action="store_true", help="FEATNORM network (default: follow --ref_env_config)")
     ap.add_argument("--image_norm_fix", action="store_true", help="IMGFIX=1 (dinov2 only); nature must leave it off")
     ap.add_argument("--log_std_init", type=float, default=None)
     # optimisation

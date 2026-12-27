@@ -26,10 +26,14 @@ import argparse
 import json
 from pathlib import Path
 
+import sys
+
 import cv2
 import numpy as np
 import torch as th
 from stable_baselines3 import PPO
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # src.policy.encoders for FEATNORM checkpoints
 
 th.set_grad_enabled(False)
 
@@ -65,11 +69,15 @@ def project_ground(p_robot, K, cam_h):
     return uv, front
 
 
-def integrate(P, a, step, yaw_step):
+def integrate(P, a, step, yaw_step, forward_only=False, throttle01=False):
     x, y = P[0, 3], P[1, 3]; yaw = np.arctan2(P[1, 0], P[0, 0]); out = []
     for k in range(len(a) // 2):
         yaw += float(a[2 * k + 1]) * yaw_step
-        v = float(a[2 * k]) * step
+        th_ = float(a[2 * k])
+        # 2026-12-27: as the env does (scene_env.py _step_single / throttle01): forward_only clamps a negative throttle
+        # to 0, throttle01 maps -1..1 -> 0..1. The viewer used to draw negative throttle as driving backwards.
+        th_ = (th_ + 1.0) / 2.0 if throttle01 else (max(th_, 0.0) if forward_only else th_)
+        v = th_ * step
         x += v * np.cos(yaw); y += v * np.sin(yaw); out.append((x, y))
     return np.array(out)
 
@@ -142,7 +150,8 @@ def main():
         obs = {"rgb": rgb[None], "goal": np.array([[g[0], g[1], np.arctan2(g[1], g[0])]], np.float32)}
         act, _ = model.predict(obs, deterministic=True)
         act = np.clip(act[0], lo, hi)
-        plan_w = integrate(P, act, step, yaw_step)
+        plan_w = integrate(P, act, step, yaw_step, forward_only=bool(cfg.get("forward_only", False)),
+                           throttle01=bool(cfg.get("throttle01", False)))
         plan_r = to_robot(P, plan_w)
         plan_len = float(np.sum(np.linalg.norm(np.diff(np.r_[[[0, 0]], plan_r], axis=0), axis=1)))
         rows.append(dict(frame=i, goal_robot=g.round(2).tolist(), action=np.round(act, 3).tolist(),

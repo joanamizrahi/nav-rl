@@ -133,3 +133,54 @@ def image_sensitivity(model, goal=(5.0, 0.0, 0.0), seed=0) -> dict:
     a_zero, _ = model.predict({"rgb": np.zeros(shp, np.uint8), "goal": g}, deterministic=True)
     return {"delta": float(np.abs(np.asarray(a_img) - np.asarray(a_zero)).max()),
             "normalize_images": bool(getattr(model.policy, "normalize_images", True))}
+
+
+from stable_baselines3.common.torch_layers import CombinedExtractor  # noqa: E402
+
+
+class NormedCombinedExtractor(CombinedExtractor):
+    """SB3's CombinedExtractor (NatureCNN for the image keys, Flatten for the goal) with a LayerNorm on each IMAGE
+    feature vector only (2026-12-26, FEATNORM / --feature_norm).
+
+    Why: in every 3-frame run the shared NatureCNN's output grew during training (ours 12 -> 32, nocov ~100, maplabels
+    ~4,700 per-sample norm) until the tanh value MLP saturated (maplabels: constant V, explained variance exactly 0;
+    a freshly initialised value layer on those features was 99% saturated). Nothing bounds a ReLU output, and the value
+    loss flows into the shared CNN. LayerNorm rescales the 256 image features to zero mean / unit variance per sample
+    (plus a learned gain and bias), so no head can be driven into saturation by their size.
+
+    Image features ONLY: normalising the 259-vector would divide the 3 goal numbers by a spread set by the 256 image
+    numbers and wash the goal out. The goal is concatenated afterwards, exactly as in CombinedExtractor.
+    Same output size and key order as CombinedExtractor, so net_arch and everything downstream are unchanged.
+    """
+
+    def __init__(self, observation_space: gym.spaces.Dict, cnn_output_dim: int = 256, normalized_image: bool = False):
+        super().__init__(observation_space, cnn_output_dim=cnn_output_dim, normalized_image=normalized_image)
+        from stable_baselines3.common.preprocessing import is_image_space
+        self.norm_keys = [k for k, sp in observation_space.spaces.items()
+                          if is_image_space(sp, normalized_image=normalized_image)]
+        self.norms = nn.ModuleDict({k: nn.LayerNorm(cnn_output_dim) for k in self.norm_keys})
+        # 2026-12-27: running sum of the PRE-LayerNorm per-sample feature norm, so training can log whether the CNN's
+        # raw output still grows (the LayerNorm hides it from the heads, not from us). Read + reset by
+        # CnnNormCallback in train_ppo_real.py. Buffers would land in the state_dict; plain attributes do not.
+        self._raw_norm_sum = 0.0
+        self._raw_norm_n = 0
+
+    def forward(self, observations: dict) -> torch.Tensor:
+        out = []
+        for key, extractor in self.extractors.items():
+            f = extractor(observations[key])
+            if key in self.norms:
+                with torch.no_grad():
+                    self._raw_norm_sum = self._raw_norm_sum + f.detach().norm(dim=1).sum()
+                    self._raw_norm_n += int(f.shape[0])
+                f = self.norms[key](f)
+            out.append(f)
+        return torch.cat(out, dim=1)
+
+    def pop_raw_norm(self):
+        """Mean pre-LayerNorm feature norm since the last call (None if nothing ran), then reset."""
+        if self._raw_norm_n == 0:
+            return None
+        v = float(self._raw_norm_sum) / self._raw_norm_n
+        self._raw_norm_sum, self._raw_norm_n = 0.0, 0
+        return v

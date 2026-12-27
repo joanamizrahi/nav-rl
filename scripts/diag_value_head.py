@@ -14,6 +14,8 @@ must give DIFFERENT values to different goals.
     python scripts/diag_value_head.py label1=/path/ckpt.zip label2=/path/ckpt.zip ...
 """
 import sys
+from pathlib import Path as _P
+sys.path.insert(0, str(_P(__file__).resolve().parents[1]))   # src.policy.encoders for FEATNORM checkpoints
 
 import numpy as np
 import torch as th
