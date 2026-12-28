@@ -1074,9 +1074,14 @@ def _reward_banner_body(args, cfg, env) -> None:
     # reports the request instead of the reality is worse than no banner.
     _live = None
     try:
-        _live = env.get_attr("scene_ids")[0]
+        # 2026-12-28: the scenes the run ROTATES through (set in make_live_vec_env after any GPU-memory prune). It read
+        # scene_ids, which is now each robot's CURRENT scene only, and so falsely reported 10 of 11 scenes as dropped.
+        _live = env.get_attr("loaded_scenes")[0]
     except Exception:
-        pass
+        try:
+            _live = env.get_attr("scene_ids")[0]
+        except Exception:
+            pass
     _dropped = ([s for s in args.scenes if s not in _live] if _live else [])
     print(f"entropy          ent_coef={args.ent_coef}   "
           f"scenes={_live if _live else args.scenes} "
@@ -1416,6 +1421,7 @@ def make_live_vec_env(args):
     world.load_scene(scenes[_start])
     for e in envs:
         e.scene_ids = [scenes[_start]]
+        e.loaded_scenes = list(scenes)        # the rotation list after any prune; read by the startup banner
     print(f"[make_live_vec_env] worker starts on {scenes[_start]} (index {_start})", flush=True)
     return VecMonitor(LiveVecEnv(envs, world, scenes=scenes,
                                  rotate_every=getattr(args, "scene_rotate", 0),
