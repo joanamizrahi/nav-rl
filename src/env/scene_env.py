@@ -1870,10 +1870,18 @@ class SceneEnv(gym.Env if gym is not None else object):
             fm = getattr(self, "_frame_memory", None)
             if fm is None:
                 fm = self._frame_memory = []
-            fm.append((semantic_image, self._last_K, self._last_w2c))
+            # 2026-12-28 (Joana: "why would we push the same image?"): in the batched training path the world model
+            # renders once per DECISION, so every sub-move of a plan pushed another copy of the same frame and BOXMEM=5
+            # ended up holding 5 copies of it -- the older viewpoints that can still see the ground now under the robot
+            # were evicted. Store a frame only if its camera differs from the newest stored one; the memory then holds
+            # the last 5 DISTINCT views (previous decisions in training, previous moves in eval, as before).
+            _same = (bool(fm) and fm[-1][2] is not None and self._last_w2c is not None
+                     and np.array_equal(np.asarray(fm[-1][2]), np.asarray(self._last_w2c)))
+            if not _same:
+                fm.append((semantic_image, self._last_K, self._last_w2c))
             if len(fm) > int(self.cfg.collision_box_memory):
                 del fm[0]
-            if int(getattr(self.cfg, "memory_snap_every", 0)) > 0:
+            if int(getattr(self.cfg, "memory_snap_every", 0)) > 0 and not _same:
                 # RGB copies for the strip figure only (2026-09-28); parallel to fm, same ages
                 fr = getattr(self, "_frame_memory_rgb", None)
                 if fr is None:
