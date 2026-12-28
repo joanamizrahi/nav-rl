@@ -29,11 +29,14 @@ SCENES = "packard1_08 quad2_00 quad1_05 quad2_12 quad2_36 sequoia1_21 sequoia1_1
 
 
 def load(path):
+    # n_steps/n_envs/batch_size shrunk: PPO.load builds the ROLLOUT BUFFER (128 x 16 x 9 x 336 x 560 = 3.2 GB) that a
+    # diagnostic never uses, and the login node refuses that much memory (2026-12-28). The policy weights are unchanged.
+    small = {"n_steps": 2, "n_envs": 1, "batch_size": 2}
     try:
-        return PPO.load(path, device="cpu")
+        return PPO.load(path, device="cpu", custom_objects=small)
     except Exception:
-        co = {"lr_schedule": (lambda _: 0.0), "clip_range": (lambda _: 0.2), "_last_obs": None,
-              "_last_episode_starts": None, "ep_info_buffer": None, "ep_success_buffer": None}
+        co = dict(small, **{"lr_schedule": (lambda _: 0.0), "clip_range": (lambda _: 0.2), "_last_obs": None,
+                            "_last_episode_starts": None, "ep_info_buffer": None, "ep_success_buffer": None})
         return PPO.load(path, device="cpu", custom_objects=co)
 
 
