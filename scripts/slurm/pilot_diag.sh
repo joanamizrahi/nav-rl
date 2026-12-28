@@ -14,11 +14,12 @@
 #     JOBS="56754885 56754886" STEPS="10000 30000" sbatch scripts/slurm/pilot_diag.sh
 # Output: the --output file above (~/wn/slurm-pilot-diag-<job>.out on Expanse).
 set -uo pipefail
-cd "$(dirname "$0")/../.." 2>/dev/null || cd "$SLURM_SUBMIT_DIR"
+# Slurm runs a COPY of this script from its own spool folder, so dirname "$0" is not the repo: use the submit dir
+cd "${SLURM_SUBMIT_DIR:?submit from the repo root}" && [ -f scripts/expanse/pilot_diag.py ] || { echo "not the repo root: $PWD"; exit 1; }
 PY=/users/jmizrahi/.conda/envs/neoverse/bin/python
 B=${S3_BUCKET:-s3://jmizrahi-wn}
 LOCAL=/scratch/$USER/job_${SLURM_JOB_ID:-diag}; mkdir -p "$LOCAL"
-trap 'rm -rf "$LOCAL"' EXIT
+trap 'rm -rf "$LOCAL"/* 2>/dev/null' EXIT       # the folder itself belongs to Slurm (it removes it)
 CK=()
 for J in ${JOBS:?set JOBS}; do
     name=$(env -u PYTHONNOUSERSITE s3cmd ls "$B/runs/" | grep -oE "[^/]+_j${J}/$" | tr -d '/' | head -1)
