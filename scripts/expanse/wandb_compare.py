@@ -21,32 +21,56 @@ PROJECT = "worldnav-1124"   # the rebuttal arms set WANDB_PROJECT=worldnav-1124 
 # job id -> (display name, keep in the plot?, colour family, parent job or None)
 # A continuation is drawn in its parent's colour, dashed, its hours shifted to start where the parent ended
 # (its step count already continues: SB3 keeps num_timesteps on a warm start).
+# 2026-12-29: every display name ENDS IN _j<job>, so pilot_gate.py and this script still find a run after renaming.
+# FINAL = the rebuttal runs (K=4, stride 4, separate value CNN, KL brake 0.05, 11 scenes, fixed frame stack).
+# OLD = before the 27 Dec frame-stack fix (stale newest frame in training) or on the old 8-move network.
 RUNS = {
-    "56658231": ("paper_recipe", True, "paper_recipe", None),
-    "56658230": ("ours", True, "ours", None),
-    "56663081": ("ours_nocov", True, "ours_nocov", None),
-    "56663082": ("ours_maplabels", True, "ours_maplabels", None),
-    # 2026-12-24 continuations: + corner goals (the paper policy had them); ours* also noise std 0.5
-    "56709122": ("paper_recipe +corner (from 280k)", True, "paper_recipe", "56658231"),
-    "56709079": ("ours +corner std0.5 (from 250k)", True, "ours", "56658230"),
-    "56709080": ("ours_nocov +corner std0.5 (from 250k)", True, "ours_nocov", "56663081"),
-    "56709121": ("ours_maplabels +corner std0.5 (from 240k)", True, "ours_maplabels", "56663082"),
-    # 2026-12-25 second continuations (ours/nocov +100k; maplabels +40k test with a fresh value net)
-    "56729615": ("ours +corner2 (from 310k)", True, "ours", "56709079"),
-    "56729616": ("ours_nocov +corner2 freshVF (from 310k)", True, "ours_nocov", "56709080"),
-    "56729617": ("ours_maplabels +corner2 freshVF TEST (from 300k)", True, "ours_maplabels", "56709121"),
-    # offline CQL with the actor anchored to the recorded actions (not PPO: no panels, renamed only)
-    "56729721": ("CQL alpha1 bc-anchor1", False, None, None),
-    "56729722": ("CQL alpha1 bc-anchor5", False, None, None),
-    "56726647": ("DEAD CQL alpha1 (diverged)", False, None, None),
-    "56726649": ("DEAD CQL alpha0.3 (diverged)", False, None, None),
-    "56709652": ("DEAD CQL alpha5 (diverged)", False, None, None),
-    "56657869": ("TEST expanse-localout", False, None, None),
-    "56644266": ("DEAD ours (home quota)", False, None, None),
-    "56644267": ("DEAD paper (home quota)", False, None, None),
-    "56643956": ("TEST expanse-2048steps", False, None, None),
+    # --- final rebuttal runs (28 Dec) ---
+    "56772296": ("FINAL ours 0-30k (pilot2 A)_j56772296", True, "ours", None),
+    "56778245": ("FINAL ours_j56778245", True, "ours", "56772296"),
+    "56778246": ("FINAL nocov_j56778246", True, "nocov", None),
+    "56778247": ("FINAL maplabels_j56778247", True, "maplabels", None),
+    "56778838": ("FINAL CQL_j56778838", False, None, None),
+    "56778839": ("FINAL BC_j56778839", False, None, None),
+    # --- pilots (27-28 Dec) ---
+    "56772297": ("pilot2 B shared CNN (rejected)_j56772297", False, None, None),
+    "56754885": ("pilot1 K8_j56754885", False, None, None),
+    "56754886": ("pilot1 K4 no brake_j56754886", False, None, None),
+    # --- old runs: stale frame stack / 8-move network, NOT for the rebuttal ---
+    "56658231": ("OLD paper_recipe 1 frame_j56658231", False, None, None),
+    "56658230": ("OLD stale-stack ours_j56658230", False, None, None),
+    "56663081": ("OLD stale-stack nocov_j56663081", False, None, None),
+    "56663082": ("OLD stale-stack maplabels_j56663082", False, None, None),
+    "56709122": ("OLD paper_recipe +corner_j56709122", False, None, None),
+    "56709079": ("OLD stale-stack ours +corner_j56709079", False, None, None),
+    "56709080": ("OLD stale-stack nocov +corner_j56709080", False, None, None),
+    "56709121": ("OLD stale-stack maplabels +corner_j56709121", False, None, None),
+    "56729615": ("OLD stale-stack ours +corner2_j56729615", False, None, None),
+    "56729616": ("OLD stale-stack nocov +corner2_j56729616", False, None, None),
+    "56729617": ("OLD stale-stack maplabels +corner2 TEST_j56729617", False, None, None),
+    "56731795": ("OLD 8-move CQL_j56731795", False, None, None),
+    "56709651": ("OLD 8-move BC_j56709651", False, None, None),
+    "56729721": ("OLD 8-move CQL bc-anchor1_j56729721", False, None, None),
+    "56729722": ("OLD 8-move CQL bc-anchor5_j56729722", False, None, None),
+    "56726647": ("DEAD CQL alpha1 diverged_j56726647", False, None, None),
+    "56726649": ("DEAD CQL alpha0.3 diverged_j56726649", False, None, None),
+    "56709652": ("DEAD CQL alpha5 diverged_j56709652", False, None, None),
+    "56657869": ("TEST expanse-localout_j56657869", False, None, None),
+    "56644266": ("DEAD ours home quota_j56644266", False, None, None),
+    "56644267": ("DEAD paper home quota_j56644267", False, None, None),
+    "56643956": ("TEST expanse-2048steps_j56643956", False, None, None),
 }
-COLORS = {"paper_recipe": "#7a4fb5", "ours": "#1f8a70", "ours_nocov": "#e0a030", "ours_maplabels": "#c8553d"}
+# names given by the 12-24 --rename (no job id in them), so those runs are still found and renamed again
+OLDNAMES = {"56658231": "paper_recipe", "56658230": "ours", "56663081": "ours_nocov", "56663082": "ours_maplabels",
+            "56709122": "paper_recipe +corner (from 280k)", "56709079": "ours +corner std0.5 (from 250k)",
+            "56709080": "ours_nocov +corner std0.5 (from 250k)", "56709121": "ours_maplabels +corner std0.5 (from 240k)",
+            "56729615": "ours +corner2 (from 310k)", "56729616": "ours_nocov +corner2 freshVF (from 310k)",
+            "56729617": "ours_maplabels +corner2 freshVF TEST (from 300k)", "56729721": "CQL alpha1 bc-anchor1",
+            "56729722": "CQL alpha1 bc-anchor5", "56726647": "DEAD CQL alpha1 (diverged)",
+            "56726649": "DEAD CQL alpha0.3 (diverged)", "56709652": "DEAD CQL alpha5 (diverged)",
+            "56657869": "TEST expanse-localout", "56644266": "DEAD ours (home quota)",
+            "56644267": "DEAD paper (home quota)", "56643956": "TEST expanse-2048steps"}
+COLORS = {"ours": "#1f8a70", "nocov": "#e0a030", "maplabels": "#c8553d"}
 PANELS = [
     ("curriculum/goal_dist", "goal distance reached by the curriculum (m)\nrises 0.5 m each time >=50% of the last 100 episodes reach the goal"),
     ("rollout/ep_rew_mean", "mean episode reward\nflattening = converged, ONLY once goal_dist is at 10 m (before that the task keeps getting harder)"),
@@ -68,7 +92,8 @@ def main():
     found = {}
     for r in api.runs(path):
         for j, (nice, keep, _fam, _par) in RUNS.items():
-            if r.name.endswith(f"-j{j}") or r.name.endswith(f"_j{j}") or r.name == nice:   # offline runs use _j
+            if r.name.endswith(f"-j{j}") or r.name.endswith(f"_j{j}") or r.name == nice \
+                    or r.name == OLDNAMES.get(j):   # offline runs use _j
                 found[j] = r
                 if a.rename and r.name != nice:
                     print(f"rename  {r.name}  ->  {nice}")
@@ -113,7 +138,7 @@ def main():
         axes[i, 1].set_title("same, against wall-clock hours (equal compute)", fontsize=9, loc="left")
         for c in (0, 1):
             axes[i, c].grid(alpha=0.3)
-        axes[i, 0].set_xlabel("training steps (ours: 1 step = 8 moves; paper: 1 step = 1 move)", fontsize=8)
+        axes[i, 0].set_xlabel("training steps (1 step = 1 decision = 4 moves)", fontsize=8)
         axes[i, 1].set_xlabel("hours", fontsize=8)
     axes[0, 0].legend(fontsize=9)
     fig.tight_layout()
