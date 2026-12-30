@@ -79,10 +79,13 @@ def log_passes(job):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.expanduser("~/wn/outputs/pics/pilot_gate.png"))
+    ap.add_argument("--maxstep", type=int, default=31000,
+                    help="2026-12-30: read each run up to this step (31000 = the pilots; 152000 = phase 1 of the final runs)")
     ap.add_argument("--runs", default="", help='2026-12-28: "job:label:K,job:label:K,..." replaces the built-in list '
                                                 '(e.g. pilot 2 next to pilot 1 K=4)')
     a = ap.parse_args()
-    global RUNS
+    global RUNS, MAXSTEP
+    MAXSTEP = a.maxstep
     if a.runs:
         cols = ["#1f8a70", "#2b6cb0", "#c8553d", "#9aa5a0", "#7a4fb5", "#e0a030"]
         RUNS = [(j, lab, cols[i % len(cols)], int(k))
