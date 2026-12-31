@@ -29,7 +29,8 @@ export EVALTAG=${EVALTAG:-auto/j${JOB}}
 OUT=/scratch/m000204-pm07b/joana/outputs
 SEM=${LIVECKPT:-/scratch/m000204-pm07b/joana/runs/train_semantic_v35b_p6_ppl5/checkpoint-epoch-3.safetensors}
 D=""
-for _o in /scratch/m000204-pm07b/joana/outputs /scratch/m000204-pm06b/joana/outputs; do
+# 2026-12-30: Expanse home is full, so checkpoints are pulled to Lustre too (WN=/expanse/lustre/projects/sua290/jmizrahi/wn)
+for _o in /scratch/m000204-pm07b/joana/outputs /expanse/lustre/projects/sua290/jmizrahi/wn/outputs /scratch/m000204-pm06b/joana/outputs; do
     _n=$(ls "$_o" 2>/dev/null | grep "_j${JOB}$" | head -1) || true
     [ -n "$_n" ] && { D="$_o/$_n"; break; }
 done

@@ -755,6 +755,17 @@ def main():
                     setattr(args, _dest[_k], _tr[_k])
                 args._adopted[_k] = _tr[_k]
             print(f"[eval] adopted training env from {_ec}", flush=True)
+            # 2026-12-30: the WORLD MODEL must be the one the policy trained in. env_config records live_ckpt
+            # (ledger only until now) and the eval took whatever LIVECKPT the launcher passed, so a different
+            # semantic checkpoint would silently grade the policy on images it never saw. Paths differ between
+            # clusters (Marlowe /scratch vs Expanse /home), so compare the run folder + file name.
+            _tl = str(_tr.get("live_ckpt") or ""); _el = str(getattr(args, "live_ckpt", "") or "")
+            if _tl and _el:
+                _tail = lambda q: "/".join(Path(q).parts[-2:])
+                if _tail(_tl) != _tail(_el) and "live_ckpt" not in _force:
+                    raise SystemExit(f"REFUSED: eval world model {_el} is not the one this policy trained with "
+                                     f"({_tl}). Set LIVECKPT to it, or add live_ckpt to --force_env_keys on purpose.")
+                print(f"[eval] world model {'matches training' if _tail(_tl) == _tail(_el) else 'FORCED (differs from training)'}: {_tail(_el)}", flush=True)
         else:
             print(f"[eval] WARNING: no env_config.json at {_ec} — this run "
                   f"predates it, so kinematics come from the CLI and may not "

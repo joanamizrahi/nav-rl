@@ -965,6 +965,10 @@ def _dump_env_config(args, cfg):
             # checkpoint produced its frames. Recorded for the ledger only; eval
             # does not adopt it (it is passed on the eval command line).
             "live_ckpt": str(getattr(args, "live_ckpt", "") or ""),
+            # 2026-12-30: how the map grows obstacles for contact. "10,11,13" = walls/vegetation/vehicles grow,
+            # grass keeps its true edge; "" = every non-traversable class grows. Not recorded before today.
+            "map_inflate_m": float(getattr(args, "map_inflate_m", 0.1)),
+            "map_inflate_classes": str(getattr(args, "map_inflate_classes", "") or ""),
             "halt_terminate_steps": getattr(cfg, "halt_terminate_steps", 0),
             "halt_throttle_eps": getattr(cfg, "halt_throttle_eps", 0.05),
             "halt_penalty_scale": getattr(cfg, "halt_penalty_scale", 1.0),

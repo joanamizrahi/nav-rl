@@ -29,7 +29,10 @@ done
 export EVALTAG="wave1124/$ARM" VIDEOS=0 RECORD=16 EPISODES=16 CRASHANY=1 \
        REWSRC=map COH=0 COHTAU=0.4 COHTERM=0 \
        FORCEKEYS="reward_source,coherence_cost_weight,coherence_terminate_tau"
-echo "=== protocol 1124: $ARM (job $JOB)   checkpoints: $CKPTS   scenarios: $SC"
+# 2026-12-30: the protocol executes every move of a plan, as training does. CHUNKEXEC (replan after N moves) is a
+# separate experiment, so it is refused here instead of silently changing the protocol.
+[ -n "${CHUNKEXEC:-}" ] && { echo "REFUSED: CHUNKEXEC=$CHUNKEXEC is set (protocol 1124 runs every move); unset CHUNKEXEC"; exit 1; }
+echo "=== protocol 1124: $ARM (job $JOB)   checkpoints: $CKPTS   scenarios: $SC   actions: $([ "${STOCH:-0}" = 1 ] && echo "SAMPLED (mean + noise, as in training)" || echo "deterministic mean")"
 for c in $CKPTS; do
     if [ "$c" = "last" ]; then
         bash scripts/submit_eval.sh "$JOB" $SC $DRY
